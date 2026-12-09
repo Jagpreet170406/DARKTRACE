@@ -1,6 +1,8 @@
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import inspect, text
 
 from app.core.config import (
     initialise_storage,
@@ -8,12 +10,18 @@ from app.core.config import (
     EVIDENCE_ROOT,
     CHROMA_ROOT,
 )
+from app.core.database import Base, engine
+from app.models.evidence import Evidence
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialise persistent storage when backend starts
+    # Initialise persistent storage directories
     initialise_storage()
+
+    # Create database tables if they do not exist
+    Base.metadata.create_all(bind=engine)
+
     yield
 
 
@@ -27,12 +35,16 @@ app = FastAPI(
 
 @app.get("/")
 def root():
-    return {"message": "DARKTRACE API is running"}
+    return {
+        "message": "DARKTRACE API is running"
+    }
 
 
 @app.get("/health")
 def health():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy"
+    }
 
 
 @app.get("/storage")
@@ -48,3 +60,16 @@ def storage_status():
         ),
     }
 
+
+@app.get("/database")
+def database_status():
+    inspector = inspect(engine)
+
+    # Test database connection
+    with engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+
+    return {
+        "database_connected": True,
+        "tables": inspector.get_table_names(),
+    }
