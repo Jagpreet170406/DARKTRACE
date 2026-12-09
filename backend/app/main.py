@@ -1,4 +1,3 @@
-
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,6 +11,7 @@ from app.core.config import (
 )
 from app.core.database import Base, engine
 from app.models.evidence import Evidence
+from app.routes.evidence import router as evidence_router
 
 
 @asynccontextmanager
@@ -31,6 +31,9 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# Register API routers
+app.include_router(evidence_router)
 
 
 @app.get("/")
