@@ -1,28 +1,64 @@
-
+# ==========================================
 # Python
+# ==========================================
 __pycache__/
-*.pyc
+*.py[cod]
+*.pyo
+*.pyd
 .venv/
 venv/
+env/
+ENV/
 
-# Node
+# ==========================================
+# Node.js / React / Vite
+# ==========================================
 node_modules/
 dist/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
-# Secrets
+# ==========================================
+# Environment variables and secrets
+# ==========================================
 .env
 .env.*
+!.env.example
 
+# ==========================================
 # Database and forensic evidence
+# ==========================================
 *.db
 *.sqlite
 *.sqlite3
 data/*
 !data/.gitkeep
 
-# AI models
+# ==========================================
+# AI models and model weights
+# ==========================================
 models/
 *.gguf
+*.safetensors
+*.bin
 
-# IDE
+# ==========================================
+# Logs
+# ==========================================
+*.log
+logs/
+
+# ==========================================
+# IDE and editor settings
+# ==========================================
 .vscode/
+.idea/
+
+# ==========================================
+# Operating system files
+# ==========================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
