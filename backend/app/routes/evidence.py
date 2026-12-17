@@ -6,10 +6,12 @@ from app.core.database import get_db
 from app.crud import evidence as evidence_crud
 from app.schemas.evidence import EvidenceCreate, EvidenceResponse
 
+from app.core.security import verify_api_key
 
 router = APIRouter(
     prefix="/evidence",
     tags=["Evidence"],
+    dependencies=[Depends(verify_api_key)],
 )
 
 
