@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from sqlalchemy import inspect, text
 
 from app.core.config import (
@@ -50,8 +50,20 @@ def health():
     }
 
 
+def require_development():
+    import os
+
+    if os.getenv("DARKTRACE_ENV", "development").lower() != "development":
+        raise HTTPException(
+            status_code=404,
+            detail="Not found",
+        )
+
+
 @app.get("/storage")
 def storage_status():
+    require_development()
+
     return {
         "data_root": str(DATA_ROOT),
         "evidence_root": str(EVIDENCE_ROOT),
@@ -66,6 +78,8 @@ def storage_status():
 
 @app.get("/database")
 def database_status():
+    require_development()
+
     inspector = inspect(engine)
 
     # Test database connection
