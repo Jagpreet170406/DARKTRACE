@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-
+from app.routes.ftk import router as ftk_router
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import inspect, text
 
@@ -11,6 +11,7 @@ from app.core.config import (
 )
 from app.core.database import Base, engine
 from app.models.evidence import Evidence
+from app.models.artifact import Artifact  # noqa: F401
 from app.routes.evidence import router as evidence_router
 
 
@@ -34,6 +35,7 @@ app = FastAPI(
 
 # Register API routers
 app.include_router(evidence_router)
+app.include_router(ftk_router)
 
 
 @app.get("/")

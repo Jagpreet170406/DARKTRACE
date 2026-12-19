@@ -39,7 +39,7 @@ data/*
 # ==========================================
 # AI models and model weights
 # ==========================================
-models/
+/models/
 *.gguf
 *.safetensors
 *.bin

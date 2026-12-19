@@ -1,0 +1,175 @@
+
+import io
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.main import app
+from app.core.database import Base, get_db
+from app.models.artifact import Artifact
+from app.models.evidence import Evidence
+import app.routes.ftk as ftk_route
+
+
+TEST_API_KEY = "darktrace-test-key"
+
+
+@pytest.fixture
+def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("DARKTRACE_API_KEY", TEST_API_KEY)
+    monkeypatch.setattr(ftk_route, "EVIDENCE_ROOT", tmp_path)
+
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    TestingSessionLocal = sessionmaker(
+        autocommit=False,
+        autoflush=False,
+        bind=test_engine,
+    )
+
+    Base.metadata.create_all(bind=test_engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    test_client = TestClient(app)
+
+    try:
+        yield test_client, TestingSessionLocal
+    finally:
+        test_client.close()
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=test_engine)
+        test_engine.dispose()
+
+
+def auth_headers():
+    return {"X-DARKTRACE-API-KEY": TEST_API_KEY}
+
+
+def valid_csv():
+    return (
+        "MD5,SHA1,FileNames\n"
+        "d41d8cd98f00b204e9800998ecf8427e,"
+        "da39a3ee5e6b4b0d3255bfef95601890afd80709,"
+        "C:\\Evidence\\file1.txt\n"
+        "098f6bcd4621d373cade4e832627b4f6,"
+        "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3,"
+        "C:\\Evidence\\file2.txt\n"
+    )
+
+
+def upload_csv(client, content, filename="hashes.csv"):
+    return client.post(
+        "/ftk/import",
+        headers=auth_headers(),
+        data={
+            "evidence_name": "Synthetic FTK Import",
+            "source_tool": "FTK Imager",
+            "evidence_type": "Hash List",
+        },
+        files={
+            "csv_file": (
+                filename,
+                io.BytesIO(content.encode("utf-8")),
+                "text/csv",
+            )
+        },
+    )
+
+
+def test_missing_api_key_returns_401(client):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/ftk/import",
+        data={"evidence_name": "Test"},
+        files={"csv_file": ("test.csv", "MD5,SHA1,FileNames\n")},
+    )
+
+    assert response.status_code == 401
+
+
+def test_successful_ftk_import(client):
+    test_client, session_factory = client
+
+    response = upload_csv(test_client, valid_csv())
+
+    assert response.status_code == 201
+
+    result = response.json()
+
+    assert result["imported_artifacts"] == 2
+    assert result["evidence"]["evidence_name"] == "Synthetic FTK Import"
+    assert len(result["evidence"]["artifacts"]) == 2
+
+    with session_factory() as db:
+        assert db.query(Evidence).count() == 1
+        assert db.query(Artifact).count() == 2
+
+
+def test_invalid_csv_row_is_rejected_without_partial_import(client):
+    test_client, session_factory = client
+
+    invalid_csv = (
+        "MD5,SHA1,FileNames\n"
+        "invalid-md5,invalid-sha1,C:\\Evidence\\bad.txt\n"
+    )
+
+    response = upload_csv(test_client, invalid_csv)
+
+    assert response.status_code == 422
+    assert "errors" in response.json()["detail"]
+
+    with session_factory() as db:
+        assert db.query(Evidence).count() == 0
+        assert db.query(Artifact).count() == 0
+
+
+def test_missing_required_header_is_rejected(client):
+    test_client, session_factory = client
+
+    response = upload_csv(
+        test_client,
+        "MD5,SHA1\n"
+        "d41d8cd98f00b204e9800998ecf8427e,"
+        "da39a3ee5e6b4b0d3255bfef95601890afd80709\n",
+    )
+
+    assert response.status_code == 422
+
+    with session_factory() as db:
+        assert db.query(Evidence).count() == 0
+        assert db.query(Artifact).count() == 0
+
+
+def test_empty_artifact_csv_is_rejected(client):
+    test_client, session_factory = client
+
+    response = upload_csv(
+        test_client,
+        "MD5,SHA1,FileNames\n",
+    )
+
+    assert response.status_code == 422
+
+    with session_factory() as db:
+        assert db.query(Evidence).count() == 0
+        assert db.query(Artifact).count() == 0
