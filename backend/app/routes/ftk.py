@@ -14,6 +14,7 @@ from app.crud import evidence as evidence_crud
 from app.schemas.evidence import FTKImportResponse
 from app.services.ftk.csv_parser import FTKCSVError, parse_ftk_csv
 from app.services.ftk.validator import validate_ftk_row
+from app.services.normalizer import normalize_ftk_row
 
 
 router = APIRouter(
@@ -85,14 +86,7 @@ def import_ftk_csv(
                 )
                 continue
 
-            artifacts_data.append(
-                {
-                    "md5": row.md5.strip(),
-                    "sha1": row.sha1.strip(),
-                    "file_path": row.file_names.strip(),
-                    "source_row_number": row.row_number,
-                }
-            )
+            artifacts_data.append(normalize_ftk_row(row))
 
         if validation_errors:
             raise HTTPException(
