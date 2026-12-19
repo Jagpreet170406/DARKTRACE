@@ -72,7 +72,7 @@ const live = () => (P && P.list ? P.list.filter(p => !p.archived) : []);
 if (!P || !live().length) P = seed();
 const cur = () => P.list.find(p => p.id === P.active && !p.archived) || live()[0];
 P.active = cur().id; if (!cur().cases.includes(P.activeCase)) P.activeCase = cur().cases[0] || "";
-const save = () => { try { localStorage.setItem("dt-projects-v1", JSON.stringify(P)); } catch {} };
+const save = () => { try { localStorage.setItem("dt-projects-v1", JSON.stringify(P)); } catch { /* Keep the current session usable if local storage is unavailable. */ } };
 const rel = t => { const d = Math.floor((Date.now() - t) / DAY); return d < 1 ? "today" : d === 1 ? "yesterday" : d + " days ago"; };
 const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 const touch = p => { p.updated = Date.now(); save(); };
