@@ -1,4 +1,3 @@
-
 import hashlib
 import uuid
 
@@ -15,7 +14,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from app.core.config import EVIDENCE_ROOT
+from app.core.config import EVIDENCE_ROOT, MAX_UPLOAD_SIZE_BYTES
 from app.core.database import get_db
 from app.core.security import verify_api_key
 
@@ -106,11 +105,20 @@ def import_ftk_csv(
     file_hash = hashlib.sha256()
     validation_errors = []
     artifacts_data = []
+    total_bytes = 0
 
     try:
         # Save the original CSV and calculate its SHA-256 hash.
         with stored_path.open("wb") as destination:
             while chunk := csv_file.file.read(1024 * 1024):
+                total_bytes += len(chunk)
+
+                if total_bytes > MAX_UPLOAD_SIZE_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="CSV upload exceeds the maximum allowed size.",
+                    )
+
                 file_hash.update(chunk)
                 destination.write(chunk)
 

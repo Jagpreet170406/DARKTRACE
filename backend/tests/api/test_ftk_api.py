@@ -246,3 +246,26 @@ def test_empty_artifact_csv_is_rejected(client):
     with session_factory() as db:
         assert db.query(Evidence).count() == 0
         assert db.query(Artifact).count() == 0
+
+
+def test_oversized_ftk_csv_is_rejected_and_cleaned_up(client, monkeypatch):
+    test_client, session_factory = client
+
+    monkeypatch.setattr(ftk_route, "MAX_UPLOAD_SIZE_BYTES", 10)
+
+    response = upload_csv(
+        test_client,
+        "MD5,SHA1,FileNames\n"
+        "d41d8cd98f00b204e9800998ecf8427e,"
+        "da39a3ee5e6b4b0d3255bfef95601890afd80709,"
+        "C:\\Evidence\\file1.txt\n",
+    )
+
+    assert response.status_code == 413
+    assert "maximum allowed size" in response.json()["detail"]
+
+    with session_factory() as db:
+        assert db.query(Evidence).count() == 0
+        assert db.query(Artifact).count() == 0
+
+    assert list(ftk_route.EVIDENCE_ROOT.iterdir()) == []
