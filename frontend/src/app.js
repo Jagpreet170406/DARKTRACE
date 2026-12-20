@@ -1,3 +1,4 @@
+
 let started = false;
 
 export function initApp() {
@@ -153,7 +154,7 @@ $("#pform").onsubmit = e => {
 };
 
 /* ---------- routing ---------- */
-const titles = { dashboard: "Overview", ai: "Local AI & RAG Engine", android: "Android Autopsy", registry: "Windows Registry Forensics", fs: "File System Forensics", reports: "Incident Reports", ingest: "Evidence Ingestion", projects: "Projects", custody: "Chain of Custody" };
+const titles = { dashboard: "Overview", ai: "Local AI & RAG Engine", android: "Android Autopsy", registry: "Windows Registry Forensics", fs: "File System Forensics", reports: "Incident Reports", ftk: "FTK Imager Analysis", ingest: "Evidence Ingestion", projects: "Projects", custody: "Chain of Custody" };
 function route() {
   const v = titles[location.hash.slice(1)] ? location.hash.slice(1) : "dashboard";
   $$(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
@@ -235,7 +236,132 @@ drawPaper();
 const doc = () => `<!doctype html><meta charset="utf-8"><title>${esc($("#rtitle").value)}</title><body style="font-family:sans-serif;max-width:760px;margin:40px auto">${paper().replace("assets/logo.png", "")}`;
 $("#xhtml").onclick = () => { download("darktrace-report.html", doc(), "text/html"); toast("HTML report exported"); };
 $("#xpdf").onclick = () => { location.hash = "reports"; setTimeout(() => print(), 100); };
-$("#xjson").onclick = () => { download("findings.json", JSON.stringify({ case: $("#case").value, findings, timeline, evidence: evidence.map(e => e.name) }, null, 2), "application/json"); toast("Findings JSON exported"); };
+$("#xjson").onclick = () => { download("findings.json", JSON.stringify({ case: $("#case").value, findings, timeline, evidence: evidence.map(e => e.name) }, null, 2), "application/json"); };
+
+/* ---------- FTK CSV upload ---------- */
+const ftkForm = $("#ftkform");
+
+ftkForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const status = $("#ftkstatus");
+  const result = $("#ftkresult");
+  const submitButton = ftkForm.querySelector('button[type="submit"]');
+  const evidenceName = $("#ftkevidencename").value.trim();
+  const description = $("#ftkdescription").value.trim();
+  const csvFile = $("#ftkcsv").files[0];
+
+  if (!evidenceName || !csvFile) {
+    status.textContent = "Please provide an evidence name and CSV file.";
+    return;
+  }
+
+  if (!csvFile.name.toLowerCase().endsWith(".csv")) {
+    status.textContent = "Only CSV files are accepted.";
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("evidence_name", evidenceName);
+  formData.append("description", description);
+  formData.append("csv_file", csvFile);
+
+  submitButton.disabled = true;
+  status.textContent = "Uploading and processing FTK CSV...";
+  result.textContent = "Import in progress...";
+
+  try {
+    const response = await fetch("/api/ftk/import", {
+      method: "POST",
+      body: formData
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      let error = data.detail || data;
+
+// Handle validation details returned as a JSON string.
+if (typeof error === "string") {
+  try {
+    const parsed = JSON.parse(error);
+
+    if (parsed && typeof parsed === "object") {
+      error = parsed;
+    }
+  } catch {
+    // Keep the original string if it is not JSON.
+  }
+}
+
+      const message = typeof error === "string"
+        ? error
+        : error.message || "The FTK import could not be completed.";
+
+      const errors = Array.isArray(error.errors)
+        ? error.errors
+        : [];
+
+      status.textContent = `Import failed (HTTP ${response.status}).`;
+
+      result.innerHTML = `
+        <div class="row">
+          <b>Import failed</b>
+          <span class="tg hi">HTTP ${response.status}</span>
+        </div>
+
+        <p class="sub">${esc(message)}</p>
+
+        ${
+          errors.length
+            ? `
+              <h4>Validation errors</h4>
+              ${errors.map(issue => `
+                <div class="card">
+                  <div class="row">
+                    <b>${esc(issue.field || "Unknown field")}</b>
+                    <span class="tg hi">
+                      Row ${esc(issue.row_number ?? "Unknown")}
+                    </span>
+                  </div>
+                  <p class="sub">${esc(issue.message || "Validation failed.")}</p>
+                </div>
+              `).join("")}
+            `
+            : ""
+        }
+      `;
+
+      return;
+    }
+
+    const evidence = data.evidence;
+
+    status.textContent = "FTK CSV imported successfully.";
+
+    result.innerHTML = `
+      <div class="row">
+        <div class="t">
+          <b>${esc(evidence.evidence_name)}</b>
+          <small>Evidence ID: ${esc(evidence.id)}</small>
+        </div>
+        <span class="tg ok">IMPORTED</span>
+      </div>
+      <p>Source: ${esc(evidence.source_tool)}</p>
+      <p>File: ${esc(evidence.file_name)}</p>
+      <p>Artifacts imported: <b>${esc(data.imported_artifacts)}</b></p>
+      <p>SHA-256:</p>
+      <small class="sub">${esc(evidence.file_hash || "Not available")}</small>
+    `;
+
+    toast("FTK CSV imported successfully");
+  } catch (error) {
+    status.textContent = "Could not connect to the backend.";
+    result.textContent = "The backend could not be reached. Check the connection and try again.";
+  } finally {
+    submitButton.disabled = false;
+  }
+});
 
 /* ---------- evidence ingestion ---------- */
 async function sha(file) { const b = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }

@@ -118,7 +118,7 @@ def test_successful_ftk_import(client):
 
     assert result["imported_artifacts"] == 2
     assert result["evidence"]["evidence_name"] == "Synthetic FTK Import"
-    assert len(result["evidence"]["artifacts"]) == 2
+    assert "artifacts" not in result["evidence"]
 
     with session_factory() as db:
         assert db.query(Evidence).count() == 1
