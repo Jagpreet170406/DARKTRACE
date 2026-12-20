@@ -31,3 +31,18 @@ def get_artifacts_by_evidence(db: Session, evidence_id: int):
         .order_by(Artifact.source_row_number.asc())
         .all()
     )
+
+def get_artifacts_paginated(
+    db: Session,
+    evidence_id: int,
+    limit: int = 50,
+    offset: int = 0,
+):
+    return (
+        db.query(Artifact)
+        .filter(Artifact.evidence_id == evidence_id)
+        .order_by(Artifact.source_row_number.asc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )

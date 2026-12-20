@@ -1,6 +1,15 @@
-﻿from datetime import datetime, timezone
+﻿
+from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -8,6 +17,14 @@ from app.core.database import Base
 
 class Artifact(Base):
     __tablename__ = "artifacts"
+
+    __table_args__ = (
+        Index(
+            "ix_artifacts_evidence_source_row",
+            "evidence_id",
+            "source_row_number",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
 

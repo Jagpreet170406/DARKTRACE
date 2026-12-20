@@ -66,6 +66,15 @@ if os.name == "nt":
     if normalised_database_url.startswith("sqlite:////app/"):
         DATABASE_URL = f"sqlite:///{DATA_ROOT / 'darktrace.db'}"
 
+# FTK CSV upload limit (default: 100 MiB)
+MAX_UPLOAD_SIZE_MB = int(
+    os.getenv("DARKTRACE_MAX_UPLOAD_SIZE_MB", "100")
+)
+
+if MAX_UPLOAD_SIZE_MB <= 0:
+    raise ValueError("DARKTRACE_MAX_UPLOAD_SIZE_MB must be greater than 0")
+
+MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
 def initialise_storage():
     """Create required persistent storage directories."""
