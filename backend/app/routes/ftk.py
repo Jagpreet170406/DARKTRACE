@@ -4,14 +4,29 @@ import uuid
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+)
 from sqlalchemy.orm import Session
 
 from app.core.config import EVIDENCE_ROOT
 from app.core.database import get_db
 from app.core.security import verify_api_key
+
+from app.crud import artifact as artifact_crud
 from app.crud import evidence as evidence_crud
-from app.schemas.evidence import FTKImportResponse
+
+from app.schemas.evidence import (
+    FTKArtifactSummaryResponse,
+    FTKImportResponse,
+)
+
 from app.services.ftk.csv_parser import FTKCSVError, parse_ftk_csv
 from app.services.ftk.validator import validate_ftk_row
 from app.services.normalizer import normalize_ftk_row
@@ -22,6 +37,34 @@ router = APIRouter(
     tags=["FTK"],
     dependencies=[Depends(verify_api_key)],
 )
+
+
+@router.get(
+    "/evidence/{evidence_id}/artifacts",
+    response_model=list[FTKArtifactSummaryResponse],
+)
+def get_ftk_artifacts(
+    evidence_id: int,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Retrieve paginated FTK artifact summaries."""
+
+    evidence = evidence_crud.get_evidence(db, evidence_id)
+
+    if evidence is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Evidence record not found.",
+        )
+
+    return artifact_crud.get_artifacts_paginated(
+        db=db,
+        evidence_id=evidence_id,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(

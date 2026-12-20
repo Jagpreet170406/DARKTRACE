@@ -238,8 +238,166 @@ $("#xhtml").onclick = () => { download("darktrace-report.html", doc(), "text/htm
 $("#xpdf").onclick = () => { location.hash = "reports"; setTimeout(() => print(), 100); };
 $("#xjson").onclick = () => { download("findings.json", JSON.stringify({ case: $("#case").value, findings, timeline, evidence: evidence.map(e => e.name) }, null, 2), "application/json"); };
 
+
 /* ---------- FTK CSV upload ---------- */
+
 const ftkForm = $("#ftkform");
+
+const FTK_PAGE_SIZE = 50;
+
+let ftkEvidenceSummary = null;
+let ftkArtifactTotal = 0;
+let ftkArtifactOffset = 0;
+let ftkArtifactRows = [];
+
+function renderFtkResults() {
+  if (!ftkEvidenceSummary) return;
+
+  const evidence = ftkEvidenceSummary;
+  const currentPage = Math.floor(ftkArtifactOffset / FTK_PAGE_SIZE) + 1;
+  const totalPages = Math.max(
+    1,
+    Math.ceil(ftkArtifactTotal / FTK_PAGE_SIZE)
+  );
+
+  const artifactRows = ftkArtifactRows.length
+    ? ftkArtifactRows.map(artifact => `
+        <tr>
+          <td>${esc(artifact.source_row_number)}</td>
+          <td>
+            <code class="ftk-hash">${esc(artifact.md5)}</code>
+          </td>
+          <td class="ftk-path">${esc(artifact.file_path)}</td>
+        </tr>
+      `).join("")
+    : `
+        <tr>
+          <td colspan="3">No artifacts found.</td>
+        </tr>
+      `;
+
+  $("#ftkresult").innerHTML = `
+    <div class="row">
+      <div class="t">
+        <b>${esc(evidence.evidence_name)}</b>
+        <small>Evidence ID: ${esc(evidence.id)}</small>
+      </div>
+      <span class="tg ok">IMPORTED</span>
+    </div>
+
+    <p>Source: ${esc(evidence.source_tool)}</p>
+    <p>File: ${esc(evidence.file_name)}</p>
+
+    <p>
+      Artifacts imported:
+      <b>${esc(ftkArtifactTotal)}</b>
+    </p>
+
+    <h4>Uploaded CSV integrity</h4>
+    <p class="sub">SHA-256 of the original uploaded CSV:</p>
+    <code class="ftk-hash">${esc(evidence.file_hash || "Not available")}</code>
+
+    <h4>Imported artifact hashes</h4>
+    <p class="sub">
+      MD5 values extracted from the FTK CSV.
+      Showing ${ftkArtifactRows.length} of ${ftkArtifactTotal} artifacts.
+    </p>
+
+    <div class="tw">
+      <table>
+        <thead>
+          <tr>
+            <th>CSV Row</th>
+            <th>MD5</th>
+            <th>File Path</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${artifactRows}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="row ftk-pagination">
+      <button
+        type="button"
+        class="btn ghost"
+        id="ftkprevious"
+        ${ftkArtifactOffset === 0 ? "disabled" : ""}
+      >
+        Previous
+      </button>
+
+      <span class="sub">
+        Page ${currentPage} of ${totalPages}
+      </span>
+
+      <button
+        type="button"
+        class="btn ghost"
+        id="ftknext"
+        ${ftkArtifactOffset + ftkArtifactRows.length >= ftkArtifactTotal ? "disabled" : ""}
+      >
+        Next
+      </button>
+    </div>
+  `;
+
+  $("#ftkprevious").onclick = () => {
+    if (ftkArtifactOffset >= FTK_PAGE_SIZE) {
+      loadFtkArtifacts(
+        evidence.id,
+        ftkArtifactOffset - FTK_PAGE_SIZE
+      );
+    }
+  };
+
+  $("#ftknext").onclick = () => {
+    if (ftkArtifactOffset + ftkArtifactRows.length < ftkArtifactTotal) {
+      loadFtkArtifacts(
+        evidence.id,
+        ftkArtifactOffset + FTK_PAGE_SIZE
+      );
+    }
+  };
+}
+
+async function loadFtkArtifacts(evidenceId, offset = 0) {
+  const result = $("#ftkresult");
+
+  result.innerHTML = `
+    <p class="sub">Loading imported artifact hashes...</p>
+  `;
+
+  try {
+    const response = await fetch(
+      `/api/ftk/evidence/${encodeURIComponent(evidenceId)}/artifacts?limit=${FTK_PAGE_SIZE}&offset=${offset}`
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      const detail = typeof data.detail === "string"
+        ? data.detail
+        : data.detail?.message || "Could not retrieve FTK artifacts.";
+
+      throw new Error(detail);
+    }
+
+    ftkArtifactRows = data;
+    ftkArtifactOffset = offset;
+
+    renderFtkResults();
+
+  } catch (error) {
+    result.innerHTML = `
+      <p class="sub">
+        Could not load artifact hashes.
+        ${esc(error.message)}
+      </p>
+    `;
+  }
+}
 
 ftkForm.addEventListener("submit", async event => {
   event.preventDefault();
@@ -247,6 +405,7 @@ ftkForm.addEventListener("submit", async event => {
   const status = $("#ftkstatus");
   const result = $("#ftkresult");
   const submitButton = ftkForm.querySelector('button[type="submit"]');
+
   const evidenceName = $("#ftkevidencename").value.trim();
   const description = $("#ftkdescription").value.trim();
   const csvFile = $("#ftkcsv").files[0];
@@ -262,6 +421,7 @@ ftkForm.addEventListener("submit", async event => {
   }
 
   const formData = new FormData();
+
   formData.append("evidence_name", evidenceName);
   formData.append("description", description);
   formData.append("csv_file", csvFile);
@@ -269,6 +429,11 @@ ftkForm.addEventListener("submit", async event => {
   submitButton.disabled = true;
   status.textContent = "Uploading and processing FTK CSV...";
   result.textContent = "Import in progress...";
+
+  ftkEvidenceSummary = null;
+  ftkArtifactRows = [];
+  ftkArtifactTotal = 0;
+  ftkArtifactOffset = 0;
 
   try {
     const response = await fetch("/api/ftk/import", {
@@ -281,18 +446,17 @@ ftkForm.addEventListener("submit", async event => {
     if (!response.ok) {
       let error = data.detail || data;
 
-// Handle validation details returned as a JSON string.
-if (typeof error === "string") {
-  try {
-    const parsed = JSON.parse(error);
+      if (typeof error === "string") {
+        try {
+          const parsed = JSON.parse(error);
 
-    if (parsed && typeof parsed === "object") {
-      error = parsed;
-    }
-  } catch {
-    // Keep the original string if it is not JSON.
-  }
-}
+          if (parsed && typeof parsed === "object") {
+            error = parsed;
+          }
+        } catch {
+          // Keep the original error message.
+        }
+      }
 
       const message = typeof error === "string"
         ? error
@@ -324,7 +488,9 @@ if (typeof error === "string") {
                       Row ${esc(issue.row_number ?? "Unknown")}
                     </span>
                   </div>
-                  <p class="sub">${esc(issue.message || "Validation failed.")}</p>
+                  <p class="sub">
+                    ${esc(issue.message || "Validation failed.")}
+                  </p>
                 </div>
               `).join("")}
             `
@@ -335,33 +501,26 @@ if (typeof error === "string") {
       return;
     }
 
-    const evidence = data.evidence;
+    ftkEvidenceSummary = data.evidence;
+    ftkArtifactTotal = data.imported_artifacts;
 
     status.textContent = "FTK CSV imported successfully.";
 
-    result.innerHTML = `
-      <div class="row">
-        <div class="t">
-          <b>${esc(evidence.evidence_name)}</b>
-          <small>Evidence ID: ${esc(evidence.id)}</small>
-        </div>
-        <span class="tg ok">IMPORTED</span>
-      </div>
-      <p>Source: ${esc(evidence.source_tool)}</p>
-      <p>File: ${esc(evidence.file_name)}</p>
-      <p>Artifacts imported: <b>${esc(data.imported_artifacts)}</b></p>
-      <p>SHA-256:</p>
-      <small class="sub">${esc(evidence.file_hash || "Not available")}</small>
-    `;
-
     toast("FTK CSV imported successfully");
+
+    await loadFtkArtifacts(data.evidence.id, 0);
+
   } catch (error) {
     status.textContent = "Could not connect to the backend.";
-    result.textContent = "The backend could not be reached. Check the connection and try again.";
+
+    result.textContent =
+      "The backend could not be reached. Check the connection and try again.";
+
   } finally {
     submitButton.disabled = false;
   }
 });
+
 
 /* ---------- evidence ingestion ---------- */
 async function sha(file) { const b = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }

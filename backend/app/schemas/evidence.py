@@ -65,3 +65,12 @@ class FTKEvidenceSummaryResponse(BaseModel):
 class FTKImportResponse(BaseModel):
     evidence: FTKEvidenceSummaryResponse
     imported_artifacts: int
+
+class FTKArtifactSummaryResponse(BaseModel):
+    id: int
+    evidence_id: int
+    md5: str
+    file_path: str
+    source_row_number: int
+
+    model_config = ConfigDict(from_attributes=True)

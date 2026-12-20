@@ -119,10 +119,83 @@ def test_successful_ftk_import(client):
     assert result["imported_artifacts"] == 2
     assert result["evidence"]["evidence_name"] == "Synthetic FTK Import"
     assert "artifacts" not in result["evidence"]
+    assert len(result["evidence"]["file_hash"]) == 64
 
     with session_factory() as db:
         assert db.query(Evidence).count() == 1
         assert db.query(Artifact).count() == 2
+
+
+def test_get_ftk_artifacts_returns_md5(client):
+    test_client, _ = client
+
+    import_response = upload_csv(test_client, valid_csv())
+    evidence_id = import_response.json()["evidence"]["id"]
+
+    response = test_client.get(
+        f"/ftk/evidence/{evidence_id}/artifacts",
+        headers=auth_headers(),
+    )
+
+    assert response.status_code == 200
+
+    artifacts = response.json()
+
+    assert len(artifacts) == 2
+    assert artifacts[0]["md5"] == "d41d8cd98f00b204e9800998ecf8427e"
+    assert artifacts[1]["md5"] == "098f6bcd4621d373cade4e832627b4f6"
+    assert "sha1" not in artifacts[0]
+
+
+def test_get_ftk_artifacts_supports_pagination(client):
+    test_client, _ = client
+
+    import_response = upload_csv(test_client, valid_csv())
+    evidence_id = import_response.json()["evidence"]["id"]
+
+    first_page = test_client.get(
+        f"/ftk/evidence/{evidence_id}/artifacts",
+        headers=auth_headers(),
+        params={"limit": 1, "offset": 0},
+    )
+
+    second_page = test_client.get(
+        f"/ftk/evidence/{evidence_id}/artifacts",
+        headers=auth_headers(),
+        params={"limit": 1, "offset": 1},
+    )
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+
+    assert len(first_page.json()) == 1
+    assert len(second_page.json()) == 1
+
+    assert (
+        first_page.json()[0]["source_row_number"]
+        < second_page.json()[0]["source_row_number"]
+    )
+
+
+def test_get_ftk_artifacts_returns_404_for_missing_evidence(client):
+    test_client, _ = client
+
+    response = test_client.get(
+        "/ftk/evidence/9999/artifacts",
+        headers=auth_headers(),
+    )
+
+    assert response.status_code == 404
+
+
+def test_get_ftk_artifacts_requires_api_key(client):
+    test_client, _ = client
+
+    response = test_client.get(
+        "/ftk/evidence/1/artifacts",
+    )
+
+    assert response.status_code == 401
 
 
 def test_invalid_csv_row_is_rejected_without_partial_import(client):
