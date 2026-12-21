@@ -2,3 +2,4 @@ fastapi
 uvicorn[standard]
 python-multipart
 sqlalchemy
+magika==1.0.3

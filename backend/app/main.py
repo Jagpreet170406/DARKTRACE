@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
+
 from app.routes.ftk import router as ftk_router
+from app.routes.magika import router as magika_router
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import inspect, text
 
@@ -36,6 +38,7 @@ app = FastAPI(
 # Register API routers
 app.include_router(evidence_router)
 app.include_router(ftk_router)
+app.include_router(magika_router)
 
 
 @app.get("/")
@@ -92,3 +95,4 @@ def database_status():
         "database_connected": True,
         "tables": inspector.get_table_names(),
     }
+
