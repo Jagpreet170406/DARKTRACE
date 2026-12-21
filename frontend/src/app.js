@@ -1,4 +1,3 @@
-
 let started = false;
 
 export function initApp() {
@@ -515,6 +514,228 @@ ftkForm.addEventListener("submit", async event => {
 
     result.textContent =
       "The backend could not be reached. Check the connection and try again.";
+
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+
+/* ---------- Magika file type analysis ---------- */
+
+const magikaForm = $("#magikaform");
+
+function renderMagikaResults(results) {
+  const resultContainer = $("#magikaresult");
+
+  if (!results.length) {
+    resultContainer.innerHTML = `
+      <p class="sub">No analysis results were returned.</p>
+    `;
+    return;
+  }
+
+  const successful = results.filter(item => item.status === "success");
+  const mismatches = successful.filter(item => item.mismatch === true);
+  const errors = results.filter(item => item.status !== "success");
+
+  const resultCards = results.map(item => {
+    if (item.status !== "success") {
+      return `
+        <div class="card" style="margin-top: 12px;">
+          <div class="row">
+            <div class="t">
+              <b>${esc(item.filename || "Unknown file")}</b>
+              <small>File analysis could not be completed.</small>
+            </div>
+            <span class="tg hi">ERROR</span>
+          </div>
+          <p class="sub">${esc(item.error || "Unknown analysis error.")}</p>
+        </div>
+      `;
+    }
+
+    const matches = item.extension_matches;
+    const statusBadge = matches === true
+      ? '<span class="tg ok">EXTENSION MATCH</span>'
+      : matches === false
+        ? '<span class="tg hi">EXTENSION MISMATCH</span>'
+        : '<span class="tg md">UNCONFIRMED</span>';
+
+    const actualExtension = item.actual_extension
+      ? `.${esc(item.actual_extension)}`
+      : "No extension";
+
+    const validExtensions = Array.isArray(item.valid_extensions)
+      && item.valid_extensions.length
+      ? item.valid_extensions.map(ext => `.${esc(ext)}`).join(", ")
+      : "Not specified";
+
+    const confidence = typeof item.confidence === "number"
+      ? `${(item.confidence * 100).toFixed(2)}%`
+      : "Not available";
+
+    return `
+      <div class="card" style="margin-top: 12px;">
+        <div class="row">
+          <div class="t">
+            <b>${esc(item.filename)}</b>
+            <small>${esc(item.detected_label || "Unknown format")}</small>
+          </div>
+          ${statusBadge}
+        </div>
+
+        <h4>${esc(item.detected_type || "Unknown file type")}</h4>
+
+        <dl class="kv">
+          <dt>Detected MIME type</dt>
+          <dd>${esc(item.mime_type || "Not available")}</dd>
+
+          <dt>File group</dt>
+          <dd>${esc(item.group || "Not available")}</dd>
+
+          <dt>Actual extension</dt>
+          <dd>${actualExtension}</dd>
+
+          <dt>Valid extensions</dt>
+          <dd>${validExtensions}</dd>
+
+          <dt>Detection confidence</dt>
+          <dd>${confidence}</dd>
+        </dl>
+
+        ${
+          matches === false
+            ? `
+              <p class="sub">
+                <strong>Warning:</strong>
+                The file content does not match its filename extension.
+                Review this file as a potential extension spoofing case.
+              </p>
+            `
+            : matches === true
+              ? `
+                <p class="sub">
+                  The detected file type is consistent with its filename extension.
+                </p>
+              `
+              : `
+                <p class="sub">
+                  Extension compatibility could not be confirmed.
+                  Manual review is recommended.
+                </p>
+              `
+        }
+      </div>
+    `;
+  }).join("");
+
+  resultContainer.innerHTML = `
+    <div class="stats" style="margin-top: 16px;">
+      <div class="card">
+        <span>Files analysed</span>
+        <strong>${results.length}</strong>
+      </div>
+
+      <div class="card">
+        <span>Successful</span>
+        <strong>${successful.length}</strong>
+      </div>
+
+      <div class="card">
+        <span>Extension mismatches</span>
+        <strong>${mismatches.length}</strong>
+      </div>
+
+      <div class="card">
+        <span>Errors</span>
+        <strong>${errors.length}</strong>
+      </div>
+    </div>
+
+    <h4>Analysis results</h4>
+    ${resultCards}
+  `;
+}
+
+magikaForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const status = $("#magikastatus");
+  const result = $("#magikaresult");
+  const submitButton = magikaForm.querySelector('button[type="submit"]');
+  const selectedFiles = $("#magikafiles").files;
+
+  if (!selectedFiles.length) {
+    status.textContent = "Please select at least one file.";
+    return;
+  }
+
+  const formData = new FormData();
+
+  for (const file of selectedFiles) {
+    formData.append("files", file);
+  }
+
+  submitButton.disabled = true;
+  status.textContent = `Analysing ${selectedFiles.length} file(s) with local Magika...`;
+
+  result.innerHTML = `
+    <p class="sub">Analysing file contents. Please wait...</p>
+  `;
+
+  try {
+    const response = await fetch("/api/magika/analyze", {
+      method: "POST",
+      body: formData
+    });
+
+    let data;
+
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("The backend returned an invalid response.");
+    }
+
+    if (!response.ok) {
+      const detail = typeof data.detail === "string"
+        ? data.detail
+        : "Magika analysis request failed.";
+
+      throw new Error(detail);
+    }
+
+    if (!Array.isArray(data.results)) {
+      throw new Error("The backend response did not contain analysis results.");
+    }
+
+    renderMagikaResults(data.results);
+
+    const mismatchCount = data.results.filter(
+      item => item.status === "success" && item.mismatch === true
+    ).length;
+
+    const errorCount = data.results.filter(
+      item => item.status !== "success"
+    ).length;
+
+    status.textContent =
+      `Analysis completed: ${data.total_files} file(s), ` +
+      `${mismatchCount} extension mismatch(es), ${errorCount} error(s).`;
+
+    toast("Magika analysis completed");
+
+  } catch (error) {
+    status.textContent = "Magika analysis failed.";
+
+    result.innerHTML = `
+      <div class="row">
+        <b>Analysis failed</b>
+        <span class="tg hi">ERROR</span>
+      </div>
+      <p class="sub">${esc(error.message || "Could not connect to the backend.")}</p>
+    `;
 
   } finally {
     submitButton.disabled = false;

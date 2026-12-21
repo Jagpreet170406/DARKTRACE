@@ -3,7 +3,9 @@ import { useEffect } from "react";
 import { initApp } from "./app.js";
 
 export default function App() {
-  useEffect(() => { initApp(); }, []);
+  useEffect(() => {
+    initApp();
+  }, []);
 
   return (
     <>
@@ -433,6 +435,41 @@ export default function App() {
                 <div id="ftkresult">
                   <p className="sub">No FTK import performed yet.</p>
                 </div>
+              </div>
+            </div>
+
+            {/* Magika File Type Analysis */}
+            <div className="card" style={{ marginTop: "20px" }}>
+              <h3>File Type Analysis (Magika)</h3>
+              <p className="sub">
+                Analyse actual file contents locally and detect potential
+                filename extension mismatches.
+              </p>
+
+              <form id="magikaform">
+                <label className="f">
+                  Select files for analysis
+                  <input
+                    type="file"
+                    id="magikafiles"
+                    multiple
+                    required
+                  />
+                </label>
+
+                <button className="btn" type="submit">
+                  Analyse Files
+                </button>
+              </form>
+
+              <p className="sub" id="magikastatus" role="status">
+                Waiting for files.
+              </p>
+
+              <div id="magikaresult">
+                <p className="sub">
+                  No file analysis performed yet.
+                </p>
               </div>
             </div>
           </section>
