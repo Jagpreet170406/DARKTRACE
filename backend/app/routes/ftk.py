@@ -1,6 +1,7 @@
+
 import hashlib
 import uuid
-
+from collections import Counter
 from pathlib import Path
 
 from fastapi import (
@@ -21,12 +22,15 @@ from app.core.security import verify_api_key
 from app.crud import artifact as artifact_crud
 from app.crud import evidence as evidence_crud
 
+from app.models.artifact import Artifact
+
 from app.schemas.evidence import (
     FTKArtifactSummaryResponse,
     FTKImportResponse,
 )
 
 from app.services.ftk.csv_parser import FTKCSVError, parse_ftk_csv
+from app.services.ftk.triage import classify_file
 from app.services.ftk.validator import validate_ftk_row
 from app.services.normalizer import normalize_ftk_row
 
@@ -36,6 +40,32 @@ router = APIRouter(
     tags=["FTK"],
     dependencies=[Depends(verify_api_key)],
 )
+
+
+def _triage_artifact(artifact: Artifact) -> dict:
+    """Combine stored FTK metadata with extension-based triage."""
+
+    classification = classify_file(artifact.file_path)
+
+    return {
+        "id": artifact.id,
+        "evidence_id": artifact.evidence_id,
+        "source_row_number": artifact.source_row_number,
+        "filename": classification["filename"],
+        "file_path": artifact.file_path,
+        "md5": artifact.md5,
+        "sha1": artifact.sha1,
+        "extension": classification["extension"],
+        "extension_status": classification["extension_status"],
+        "category": classification["category"],
+        "alternative_categories": classification[
+            "alternative_categories"
+        ],
+        "recommendation": classification["recommendation"],
+        "recommendation_reason": classification[
+            "recommendation_reason"
+        ],
+    }
 
 
 @router.get(
@@ -64,6 +94,166 @@ def get_ftk_artifacts(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/evidence/{evidence_id}/triage/summary")
+def get_ftk_triage_summary(
+    evidence_id: int,
+    db: Session = Depends(get_db),
+):
+    """Return extension, category and recommendation counts."""
+
+    evidence = evidence_crud.get_evidence(db, evidence_id)
+
+    if evidence is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Evidence record not found.",
+        )
+
+    category_counts = Counter()
+    extension_counts = Counter()
+    status_counts = Counter()
+    recommendation_counts = Counter()
+
+    total_artifacts = 0
+
+    artifacts = (
+        db.query(Artifact)
+        .filter(Artifact.evidence_id == evidence_id)
+        .order_by(Artifact.source_row_number.asc())
+        .yield_per(1000)
+    )
+
+    for artifact in artifacts:
+        result = _triage_artifact(artifact)
+
+        total_artifacts += 1
+        category_counts[result["category"]] += 1
+        status_counts[result["extension_status"]] += 1
+        recommendation_counts[result["recommendation"]] += 1
+
+        extension = result["extension"] or "(no extension)"
+        extension_counts[extension] += 1
+
+    return {
+        "evidence_id": evidence_id,
+        "total_artifacts": total_artifacts,
+        "category_counts": dict(sorted(category_counts.items())),
+        "extension_status_counts": dict(sorted(status_counts.items())),
+        "recommendation_counts": dict(
+            sorted(recommendation_counts.items())
+        ),
+        "extension_counts": dict(
+            sorted(extension_counts.items())
+        ),
+    }
+
+
+@router.get("/evidence/{evidence_id}/triage")
+def get_ftk_triage_results(
+    evidence_id: int,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    category: str | None = Query(default=None, max_length=100),
+    extension_status: str | None = Query(
+        default=None,
+        max_length=30,
+    ),
+    recommendation: str | None = Query(
+        default=None,
+        max_length=30,
+    ),
+    search: str | None = Query(default=None, max_length=255),
+    db: Session = Depends(get_db),
+):
+    """
+    Retrieve paginated and filterable FTK triage results.
+
+    Filtering is performed before pagination so that page totals
+    represent the filtered results rather than raw database rows.
+    """
+
+    evidence = evidence_crud.get_evidence(db, evidence_id)
+
+    if evidence is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Evidence record not found.",
+        )
+
+    category_filter = category.lower() if category else None
+    status_filter = (
+        extension_status.lower()
+        if extension_status
+        else None
+    )
+    recommendation_filter = (
+        recommendation.lower()
+        if recommendation
+        else None
+    )
+    search_filter = search.strip().lower() if search else None
+
+    total_matches = 0
+    results = []
+
+    artifacts = (
+        db.query(Artifact)
+        .filter(Artifact.evidence_id == evidence_id)
+        .order_by(Artifact.source_row_number.asc())
+        .yield_per(1000)
+    )
+
+    for artifact in artifacts:
+        result = _triage_artifact(artifact)
+
+        if (
+            category_filter
+            and result["category"].lower() != category_filter
+        ):
+            continue
+
+        if (
+            status_filter
+            and result["extension_status"].lower() != status_filter
+        ):
+            continue
+
+        if (
+            recommendation_filter
+            and result["recommendation"].lower()
+            != recommendation_filter
+        ):
+            continue
+
+        if search_filter:
+            searchable_values = (
+                result["filename"],
+                result["file_path"],
+                result["md5"],
+                result["sha1"],
+                result["extension"] or "",
+            )
+
+            if not any(
+                search_filter in str(value).lower()
+                for value in searchable_values
+            ):
+                continue
+
+        if total_matches >= offset and len(results) < limit:
+            results.append(result)
+
+        total_matches += 1
+
+    return {
+        "evidence_id": evidence_id,
+        "total": total_matches,
+        "limit": limit,
+        "offset": offset,
+        "results": results,
+    }
 
 
 @router.post(
