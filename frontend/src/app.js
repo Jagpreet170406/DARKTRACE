@@ -1,0 +1,260 @@
+let started = false;
+
+export function initApp() {
+if (started) return;
+started = true;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---------- demo data ---------- */
+const evidence = [
+  { ic: "AB", name: "android_extract.tar", type: "Android logical extraction", tag: "AND" },
+  { ic: "REG", name: "NTUSER.DAT", type: "Windows registry hive", tag: "REG" },
+  { ic: "NT", name: "ntfs_partition.dd", type: "Raw NTFS image", tag: "FS" },
+  { ic: "FAT", name: "disk_fat32.dd", type: "Raw FAT32 image", tag: "FS" }
+].map(e => ({ ...e, meta: e.type + " · SHA-256 verified" }));
+
+const findings = [
+  { t: "Sideloaded Android app with SMS and contacts access", s: "AND-01 · com.sys.updater · unknown source · 04:10 UTC", sev: "hi" },
+  { t: "Run-key persistence pointing to update.exe", s: "REG-01 · NTUSER.DAT · HKCU Run · 04:19 UTC", sev: "hi" },
+  { t: "Recently modified executable observed", s: "FS-01 · NTFS metadata anomaly · 04:21 UTC", sev: "md" }
+];
+const timeline = [
+  ["04:10:02", "Unknown APK sideloaded", "android_extract.tar · com.sys.updater"],
+  ["04:15:10", "USB storage device connected", "SYSTEM hive · USBSTOR"],
+  ["04:19:44", "Run-key persistence added", "NTUSER.DAT · update.exe"],
+  ["04:21:44", "Executable metadata changed", "NTFS image · inode offset observed"]
+];
+const droid = [
+  ["04:10:02", "com.sys.updater", "App install", "Sideloaded APK (unknown source)", "Suspicious"],
+  ["04:11:30", "Messages", "SMS", "Outgoing to unrecognised number", "Review"],
+  ["04:13:18", "Chrome", "Download", "update_v2.apk", "Review"],
+  ["04:14:05", "Contacts", "Export", "312 contacts read by com.sys.updater", "Suspicious"]
+];
+const reg = [
+  ["04:15:10", "SYSTEM", "...\\Enum\\USBSTOR", "Kingston DataTraveler", "Review"],
+  ["04:19:44", "NTUSER.DAT", "HKCU\\...\\CurrentVersion\\Run", "update.exe", "Suspicious"],
+  ["04:20:12", "SYSTEM", "...\\Services\\WinUpd", "ImagePath: \\Temp\\update.exe", "Suspicious"],
+  ["04:21:09", "SOFTWARE", "...\\Winlogon", "Userinit unchanged", "Normal"]
+];
+const macb = [
+  ["04:10:02", "M", "/etc/cron.d", "512 KB", "FAT32"],
+  ["04:16:12", "A", "/pass.txt", "2 KB", "FAT32"],
+  ["04:19:44", "C", "/Windows/Temp/update.exe", "1.2 MB", "NTFS"],
+  ["04:21:09", "M", "/Users/Public/readme.txt", "4 KB", "NTFS"]
+];
+const custody = [
+  ["04:00:11", "Acquired", "android_extract.tar", "Analyst", "Hash recorded"],
+  ["04:02:40", "Verified", "NTUSER.DAT", "Analyst", "SHA-256 match"],
+  ["04:05:03", "Indexed", "ntfs_partition.dd", "System", "Metadata parsed"],
+  ["04:08:57", "Reviewed", "disk_fat32.dd", "Analyst", "Findings approved"]
+];
+
+/* ---------- helpers ---------- */
+const toast = msg => { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.id); toast.id = setTimeout(() => t.classList.remove("on"), 2400); };
+const table = (el, head, rows, cell = (v) => esc(v)) => {
+  el.innerHTML = "<thead><tr>" + head.map(h => `<th>${h}</th>`).join("") + "</tr></thead><tbody>" +
+    rows.map(r => "<tr>" + r.map((v, i) => `<td>${cell(v, i)}</td>`).join("") + "</tr>").join("") + "</tbody>";
+};
+const tag = v => `<span class="tg ${/Suspicious/.test(v) ? "hi" : /Review/.test(v) ? "md" : "ok"}">${esc(v)}</span>`;
+const download = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href); };
+
+/* ---------- projects ---------- */
+const DAY = 864e5;
+const seed = () => { const t = Date.now(); return { active: "apt", activeCase: "APT-2026-Incident", list: [
+  { id: "apt", name: "APT Investigation", type: "Incident investigation", desc: "Suspected intrusion across Android, registry and disk evidence.", instr: "Focus on identifying suspicious Windows Registry modifications.\nCorrelate findings with file system artefacts.\nConvert timestamps into UTC.\nDistinguish confirmed findings from AI-generated hypotheses.\nReference the source evidence for every finding.", cases: ["APT-2026-Incident", "APT-2026-Endpoint", "APT-2026-Network"], files: ["android_extract.tar", "NTUSER.DAT", "ntfs_partition.dd", "disk_fat32.dd"], chats: [], updated: t, archived: false },
+  { id: "mal", name: "Malware Analysis", type: "Malware analysis", desc: "Static and metadata analysis of a suspicious executable.", instr: "Focus on persistence mechanisms and file system timestamps.\nMark anything unverified as a hypothesis.", cases: ["MAL-2026-Sample01"], files: ["ntfs_partition.dd"], chats: [], updated: t - 2 * DAY, archived: false },
+  { id: "ins", name: "Insider Threat Investigation", type: "Insider threat investigation", desc: "Removable media and file access review for a departing employee.", instr: "Prioritise USB history and recently accessed files.\nReference the source evidence for every finding.", cases: ["INS-2026-Laptop"], files: ["NTUSER.DAT", "disk_fat32.dd"], chats: [], updated: t - 5 * DAY, archived: false }
+] }; };
+let P; try { P = JSON.parse(localStorage.getItem("dt-projects-v1")); } catch { P = null; }
+const live = () => (P && P.list ? P.list.filter(p => !p.archived) : []);
+if (!P || !live().length) P = seed();
+const cur = () => P.list.find(p => p.id === P.active && !p.archived) || live()[0];
+P.active = cur().id; if (!cur().cases.includes(P.activeCase)) P.activeCase = cur().cases[0] || "";
+const save = () => { try { localStorage.setItem("dt-projects-v1", JSON.stringify(P)); } catch {} };
+const rel = t => { const d = Math.floor((Date.now() - t) / DAY); return d < 1 ? "today" : d === 1 ? "yesterday" : d + " days ago"; };
+const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+const touch = p => { p.updated = Date.now(); save(); };
+
+function renderTop() {
+  $("#proj").innerHTML = live().map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join(""); $("#proj").value = P.active;
+  const c = cur().cases;
+  $("#case").innerHTML = c.length ? c.map(n => `<option>${esc(n)}</option>`).join("") : "<option>No cases yet</option>";
+  if (c.length) $("#case").value = P.activeCase;
+}
+function renderNav() {
+  $("#projnav").innerHTML = live().map(p => {
+    const on = p.id === P.active;
+    return `<button class="pi${on ? " on" : ""}" data-p="${p.id}"><b>${esc(p.name)}</b><small>${plural(p.cases.length, "case")} · Updated ${rel(p.updated)}</small></button>` +
+      (on ? p.cases.map(c => `<button class="pc${c === P.activeCase ? " on" : ""}" data-c="${esc(c)}">${esc(c)}</button>`).join("") : "");
+  }).join("");
+}
+function renderCtx() { $("#ctx").innerHTML = `Project context: <b>${esc(cur().name)}</b> · Case ${esc(P.activeCase || "none")} · Evidence from other projects is excluded`; }
+function renderChat() {
+  $("#msgs").innerHTML = "";
+  say("ai", "Ask a question about this project's evidence. I'll answer from indexed artifacts and cite the sources.");
+  cur().chats.forEach(c => { say("me", esc(c.q)); say("ai", c.a, c.s); });
+  renderCtx();
+}
+function renderDrawer() {
+  const f = cur().files;
+  $("#evdrawer").innerHTML = f.length ? f.map(n => evRow(evidence.find(e => e.name === n) || { ic: n.split(".").pop().slice(0, 3).toUpperCase(), name: n, meta: "Ingested file · SHA-256 verified", tag: "NEW" })).join("") : '<p class="sub">No evidence linked to this project yet.</p>';
+}
+function renderProjects() {
+  const q = $("#psearch").value.toLowerCase(), arch = $("#parch").checked;
+  const hay = p => [p.name, p.desc, p.type, p.instr, ...p.cases, ...p.files, ...p.chats.map(c => c.q + " " + c.a)].join(" ").toLowerCase();
+  const list = P.list.filter(p => (arch || !p.archived) && hay(p).includes(q));
+  $("#pgrid").innerHTML = list.length ? list.map(p => `<article class="card pcard${p.id === P.active && !p.archived ? " on" : ""}${p.archived ? " arch" : ""}"><div class="phd"><h3>${esc(p.name)}</h3><span class="tg ok">${esc(p.type)}</span></div><p class="sub">${esc(p.desc || "No description")}</p><p class="meta">${plural(p.cases.length, "case")} · ${plural(p.chats.length, "AI conversation")} · Updated ${rel(p.updated)}</p><div class="acts">` +
+    (p.archived ? `<button class="btn ghost" data-act="restore" data-p="${p.id}">Restore</button>` : `<button class="btn${p.id === P.active ? " ghost" : ""}" data-act="open" data-p="${p.id}">${p.id === P.active ? "Active" : "Open"}</button><button class="btn ghost" data-act="archive" data-p="${p.id}">Archive</button>`) + `</div></article>`).join("")
+    : '<p class="sub">No projects match. Clear the search or create a new project.</p>';
+  const p = cur();
+  $("#pdname").textContent = p.name; $("#pddesc").textContent = p.desc || "No description";
+  if (document.activeElement !== $("#pinst")) $("#pinst").value = p.instr;
+  $("#pcases").innerHTML = p.cases.length ? p.cases.map(c => `<button class="row" data-c="${esc(c)}"><div class="t"><b>${esc(c)}</b></div>${c === P.activeCase ? '<span class="tg ok">ACTIVE</span>' : ""}</button>`).join("") : '<p class="sub">No cases yet. Add one below.</p>';
+  $("#pfiles").innerHTML = p.files.length ? p.files.map(n => `<div class="row"><span class="ic">${esc(n.split(".").pop().slice(0, 3).toUpperCase())}</span><div class="t"><b>${esc(n)}</b><small>Referenced, never modified</small></div></div>`).join("") : '<p class="sub">No evidence yet. Add files in <a href="#ingest" style="color:var(--cy)">Evidence ingestion</a>.</p>';
+  $("#pchats").innerHTML = p.chats.length ? p.chats.slice(-5).reverse().map(c => `<a class="row" href="#ai"><div class="t"><b>${esc(c.q)}</b><small>${esc(c.c || "")}</small></div></a>`).join("") : '<p class="sub">Questions you ask in AI &amp; RAG are saved here.</p>';
+}
+function renderDash() { drawPaper(); }
+function renderAll() { renderTop(); renderNav(); renderProjects(); renderChat(); renderDrawer(); renderDash(); }
+function setProject(id) { P.active = id; P.activeCase = cur().cases[0] || ""; save(); renderAll(); toast("Project: " + cur().name); }
+function addFile(n) { const p = cur(); if (!p.files.includes(n)) { p.files.push(n); touch(p); renderDrawer(); renderProjects(); } }
+
+$("#proj").onchange = e => setProject(e.target.value);
+$("#case").onchange = e => { P.activeCase = e.target.value; save(); renderNav(); renderCtx(); renderProjects(); drawPaper(); toast("Case: " + e.target.value); };
+$("#projnav").onclick = e => {
+  const c = e.target.closest("[data-c]"), p = e.target.closest("[data-p]");
+  if (c) { P.activeCase = c.dataset.c; save(); renderTop(); renderNav(); renderProjects(); renderCtx(); drawPaper(); }
+  else if (p && p.dataset.p !== P.active) setProject(p.dataset.p);
+};
+$("#pcases").onclick = e => { const c = e.target.closest("[data-c]"); if (c) { P.activeCase = c.dataset.c; save(); renderTop(); renderNav(); renderProjects(); renderCtx(); drawPaper(); } };
+$("#pgrid").onclick = e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const p = P.list.find(x => x.id === b.dataset.p), act = b.dataset.act;
+  if (act === "open") setProject(p.id);
+  else if (act === "restore") { p.archived = false; touch(p); renderAll(); toast("Restored " + p.name); }
+  else if (live().length < 2) toast("Keep at least one active project");
+  else { p.archived = true; touch(p); if (P.active === p.id) { P.active = live()[0].id; P.activeCase = cur().cases[0] || ""; } save(); renderAll(); toast("Archived " + p.name); }
+};
+["psearch", "parch"].forEach(id => $("#" + id).addEventListener("input", renderProjects));
+$("#psave").onclick = () => { cur().instr = $("#pinst").value.trim(); touch(cur()); renderProjects(); toast("Instructions saved"); };
+$("#pcaseform").onsubmit = e => {
+  e.preventDefault(); const n = $("#pcasename").value.trim(), p = cur();
+  if (!n) return; if (p.cases.includes(n)) return toast("That case already exists");
+  p.cases.push(n); P.activeCase = n; touch(p); $("#pcasename").value = ""; renderAll(); toast("Case added: " + n);
+};
+const openNew = () => { $("#pform").reset(); $("#pdlg").showModal(); $("#pn").focus(); };
+$("#addproj").onclick = openNew; $("#pnew").onclick = openNew;
+$("#pform").onsubmit = e => {
+  if (e.submitter && e.submitter.value !== "ok") return;
+  const name = $("#pn").value.trim(); if (!name) return;
+  const p = { id: "p" + Date.now(), name, type: $("#pt").value, desc: $("#pd").value.trim(), instr: "Convert timestamps into UTC.\nDistinguish confirmed findings from AI-generated hypotheses.\nReference the source evidence for every finding.", cases: [], files: [], chats: [], updated: Date.now(), archived: false };
+  P.list.unshift(p); location.hash = location.hash || "projects"; setProject(p.id);
+};
+
+/* ---------- routing ---------- */
+const titles = { dashboard: "Overview", ai: "Local AI & RAG Engine", android: "Android Autopsy", registry: "Windows Registry Forensics", fs: "File System Forensics", reports: "Incident Reports", ingest: "Evidence Ingestion", projects: "Projects", custody: "Chain of Custody" };
+function route() {
+  const v = titles[location.hash.slice(1)] ? location.hash.slice(1) : "dashboard";
+  $$(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
+  $$("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v));
+  $("#crumb").textContent = titles[v]; $("#side").classList.remove("open"); scrollTo(0, 0);
+}
+addEventListener("hashchange", route);
+$("#menu").onclick = () => $("#side").classList.toggle("open");
+$("#newcase").onclick = () => { location.hash = "projects"; setTimeout(() => $("#pcasename").focus(), 60); };
+$("#help").onclick = () => toast("Tip: ask the AI to link the Android APK to registry persistence");
+
+/* ---------- render static lists ---------- */
+$("#findings").innerHTML = findings.map(f => `<div class="row sev ${f.sev === "md" ? "m" : ""}"><div class="t"><b>${esc(f.t)}</b><small>${esc(f.s)}</small></div><span class="tg ${f.sev}">${f.sev === "hi" ? "HIGH" : "MEDIUM"}</span></div>`).join("");
+const evRow = e => `<div class="row" data-ev="${e.name}"><span class="ic">${e.ic}</span><div class="t"><b>${e.name}</b><small>${e.meta}</small></div><span class="tg ok">${e.tag}</span></div>`;
+$("#evlist").innerHTML = evidence.map(evRow).join("");
+$("#evdrawer").innerHTML = evidence.map(evRow).join("");
+$("#timeline").innerHTML = timeline.map(t => `<li><time>${t[0]}</time><div>${esc(t[1])}<small>${esc(t[2])}</small></div></li>`).join("");
+table($("#ctable"), ["Time (UTC)", "Action", "Evidence", "By", "Note"], custody);
+const alertRow = (t, s, k, l) => `<div class="row sev ${k === "md" ? "m" : ""}"><div class="t"><b>${t}</b><small>${s}</small></div><span class="tg ${k}">${l}</span></div>`;
+$("#aalerts").innerHTML = alertRow("Sideloaded APK", "com.sys.updater · unknown source", "hi", "HIGH") + alertRow("Bulk contact read", "312 contacts · 04:14:05", "md", "MED");
+$("#ralerts").innerHTML = alertRow("Run-key persistence", "HKCU Run · update.exe", "hi", "HIGH") + alertRow("USB storage connected", "Kingston DataTraveler", "md", "MED");
+
+/* ---------- filterable tables ---------- */
+function filtered(rows, q, f, col) { q = q.toLowerCase(); return rows.filter(r => (!f || r[col] === f) && r.join(" ").toLowerCase().includes(q)); }
+const flag = (v, i) => i === 4 ? tag(v) : esc(v);
+const drawAnd = () => table($("#atable"), ["Time (UTC)", "App", "Artifact", "Detail", "Flag"], filtered(droid, $("#asearch").value, $("#afilter").value, 4), flag);
+const drawReg = () => table($("#rtable"), ["Last write (UTC)", "Hive", "Key path", "Value", "Flag"], filtered(reg, $("#rsearch").value, $("#rfilter").value, 1), flag);
+const drawFs = () => table($("#ftable"), ["Time (UTC)", "MACB", "File path", "Size", "File system"], filtered(macb, $("#fsearch").value, $("#ffilter").value, 1));
+["asearch", "afilter"].forEach(id => $("#" + id).addEventListener("input", drawAnd));
+["rsearch", "rfilter"].forEach(id => $("#" + id).addEventListener("input", drawReg));
+["fsearch", "ffilter"].forEach(id => $("#" + id).addEventListener("input", drawFs));
+drawAnd(); drawReg(); drawFs();
+
+/* ---------- AI chat (simulated) ---------- */
+const answers = [
+  [/link|correlate|android.*registry|apk.*registry/i, "I've correlated the case evidence. The sideloaded APK <b>com.sys.updater</b> was installed at 04:10:02 and read 312 contacts at 04:14:05. A USB device then appeared in the registry at 04:15:10, followed by a Run key for <b>update.exe</b> at 04:19:44.", ["android_extract.tar:pkg-884", "NTUSER.DAT:Run", "SYSTEM:USBSTOR"]],
+  [/\bexe\b|executable|files?\b|ntfs/i, "<b>/Windows/Temp/update.exe</b> (1.2 MB) had its metadata changed at 04:19:44 on the NTFS image, the same minute the Run key was added.", ["ntfs_partition.dd:MFT-3381"]],
+  [/android|apk|sms|contact|phone/i, "The Android extraction shows <b>com.sys.updater</b> was sideloaded from an unknown source, then read 312 contacts and sent an SMS to an unrecognised number.", ["android_extract.tar:pkg-884", "android_extract.tar:contacts.db"]],
+  [/registry|run key|persist|usb|service/i, "NTUSER.DAT has a new Run entry for <b>update.exe</b> (04:19:44). The SYSTEM hive adds a matching service, <b>WinUpd</b>, and shows a USB storage device connected at 04:15:10.", ["NTUSER.DAT:Run", "SYSTEM:Services-WinUpd", "SYSTEM:USBSTOR"]],
+  [/summary|summar|timeline|what happened/i, "Sequence of events (UTC): APK sideloaded 04:10 → USB connected 04:15 → Run key and executable change 04:19 → NTFS metadata change 04:21. All findings need analyst validation before release.", ["android_extract.tar:pkg-884", "NTUSER.DAT:Run", "ntfs_partition.dd:MFT-3381"]]
+];
+const fallback = ["I couldn't find a strong match in the indexed evidence. Try asking about the Android app, registry persistence or file changes.", []];
+function say(who, html, srcs = []) {
+  const m = document.createElement("div"); m.className = "m " + who;
+  m.innerHTML = `<small>${who === "ai" ? "DARKTRACE AI · demo response" : "Analyst"}</small>${html}` + srcs.map((s, i) => `<button class="src" data-s="${s.split(":")[0]}">[${i + 1}] ${esc(s)}</button>`).join("");
+  $("#msgs").append(m); $("#msgs").scrollTop = 1e6;
+}
+function ask(q) {
+  say("me", esc(q));
+  const hit = answers.find(a => a[0].test(q)) || [0, ...fallback], p = cur();
+  setTimeout(() => say("ai", hit[1] + (p.instr ? `<em class="note">Project instructions applied · scoped to ${esc(P.activeCase || p.name)}</em>` : ""), hit[2]), 600);
+  p.chats.push({ q, a: hit[1], s: hit[2], c: P.activeCase }); touch(p); renderProjects(); renderNav();
+}
+$("#askform").onsubmit = e => { e.preventDefault(); const q = $("#ask").value.trim(); if (q) { ask(q); $("#ask").value = ""; } };
+$("#suggest").innerHTML = ["Link the Android APK to registry persistence", "Which files changed after the USB was connected?", "Summarize the timeline"].map(s => `<button type="button">${s}</button>`).join("");
+$("#suggest").onclick = e => { if (e.target.tagName === "BUTTON") ask(e.target.textContent); };
+$("#msgs").onclick = e => {
+  const n = e.target.dataset.s; if (!n) return;
+  $$("#evdrawer .row").forEach(r => r.classList.toggle("hot", r.dataset.ev === n));
+};
+$("#topk").oninput = e => $("#kv").textContent = e.target.value;
+$("#sendaia").onclick = () => { location.hash = "ai"; setTimeout(() => ask("Which Android artifacts look suspicious?"), 150); };
+$("#sendair").onclick = () => { location.hash = "ai"; setTimeout(() => ask("What persistence exists in the registry?"), 150); };
+
+/* ---------- reports ---------- */
+const sec = () => Object.fromEntries($$("#v-reports fieldset input").map(i => [i.dataset.s, i.checked]));
+function paper() {
+  const s = sec(), t = esc($("#rtitle").value || "Incident Report"), aud = esc($("#raud").value);
+  return `<img src="assets/logo.png" alt="Darktrace"><small>CONFIDENTIAL · ${aud}</small><h2>${t}</h2><p>Project ${esc(cur().name)} · Case ${esc($("#case").value)} · Draft</p><hr>` +
+    (s.summary ? `<h5>Executive summary</h5><p>The investigation identified a suspicious sideloaded Android application and Windows registry persistence pointing to the same executable name. Findings require analyst validation before final release.</p>` : "") +
+    (s.findings ? `<h5>Key findings</h5><ul>${["Sideloaded Android app com.sys.updater read contacts and sent an SMS", "Run-key and service persistence pointing to update.exe", "Modified executable in the NTFS filesystem image"].map(x => `<li>${x}</li>`).join("")}</ul><p class="ref">Evidence references: android_extract.tar:pkg-884 · NTUSER.DAT:Run · ntfs_partition.dd:MFT-3381</p>` : "") +
+    (s.timeline ? `<h5>Unified UTC timeline</h5><ul>${timeline.map(x => `<li>${x[0]} – ${esc(x[1])}</li>`).join("")}</ul>` : "") +
+    (s.custody ? `<h5>Chain of custody</h5><ul>${custody.map(x => `<li>${x[0]} ${x[1]} ${x[2]}</li>`).join("")}</ul>` : "");
+}
+const drawPaper = () => $("#paper").innerHTML = paper();
+$$("#v-reports input, #v-reports select").forEach(el => el.addEventListener("input", drawPaper));
+$("#gen").onclick = () => { drawPaper(); $("#genmsg").textContent = "Draft generated " + new Date().toUTCString().slice(17, 25) + " UTC"; toast("Draft report generated"); };
+drawPaper();
+const doc = () => `<!doctype html><meta charset="utf-8"><title>${esc($("#rtitle").value)}</title><body style="font-family:sans-serif;max-width:760px;margin:40px auto">${paper().replace("assets/logo.png", "")}`;
+$("#xhtml").onclick = () => { download("darktrace-report.html", doc(), "text/html"); toast("HTML report exported"); };
+$("#xpdf").onclick = () => { location.hash = "reports"; setTimeout(() => print(), 100); };
+$("#xjson").onclick = () => { download("findings.json", JSON.stringify({ case: $("#case").value, findings, timeline, evidence: evidence.map(e => e.name) }, null, 2), "application/json"); toast("Findings JSON exported"); };
+
+/* ---------- evidence ingestion ---------- */
+async function sha(file) { const b = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
+async function ingest(files) {
+  for (const f of files) {
+    const h = f.size < 5e8 && crypto.subtle ? await sha(f) : "file too large to hash in browser";
+    $("#ingested").insertAdjacentHTML("afterbegin", `<div class="row"><span class="ic">${esc(f.name.split(".").pop().slice(0, 3).toUpperCase())}</span><div class="t"><b>${esc(f.name)}</b><small>${(f.size / 1024).toFixed(1)} KB · SHA-256 ${esc(h.slice(0, 32))}…</small></div><span class="tg ok">NEW</span></div>`);
+    custody.unshift([new Date().toISOString().slice(11, 19), "Ingested", f.name, "Analyst", "Hash recorded"]);
+    addFile(f.name);
+  }
+  table($("#ctable"), ["Time (UTC)", "Action", "Evidence", "By", "Note"], custody); toast(files.length + " file(s) ingested locally");
+}
+const drop = $("#drop");
+$("#file").onchange = e => ingest(e.target.files);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); ingest(e.dataTransfer.files); };
+$("#ingested").innerHTML = evidence.map(evRow).join("");
+
+renderAll();
+route();
+}
