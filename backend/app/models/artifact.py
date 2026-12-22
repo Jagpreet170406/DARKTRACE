@@ -1,5 +1,4 @@
-﻿
-from datetime import datetime, timezone
+﻿from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
@@ -24,8 +23,29 @@ class Artifact(Base):
             "evidence_id",
             "source_row_number",
         ),
+        Index(
+            "ix_artifacts_evidence_category",
+            "evidence_id",
+            "category",
+        ),
+        Index(
+            "ix_artifacts_evidence_extension_status",
+            "evidence_id",
+            "extension_status",
+        ),
+        Index(
+            "ix_artifacts_evidence_recommendation",
+            "evidence_id",
+            "recommendation",
+        ),
+        Index(
+            "ix_artifacts_evidence_extension",
+            "evidence_id",
+            "extension",
+        ),
     )
 
+    # Primary identifiers
     id = Column(Integer, primary_key=True, index=True)
 
     evidence_id = Column(
@@ -35,6 +55,7 @@ class Artifact(Base):
         index=True,
     )
 
+    # Original FTK source data - preserved unchanged
     md5 = Column(String(32), nullable=False)
     sha1 = Column(String(40), nullable=False)
     file_path = Column(Text, nullable=False)
@@ -46,4 +67,21 @@ class Artifact(Base):
         nullable=False,
     )
 
-    evidence = relationship("Evidence", back_populates="artifacts")
+    # Cached triage metadata
+    # Populated during import or by the database migration.
+    filename = Column(String(1024), nullable=True)
+    extension = Column(String(255), nullable=True)
+    extension_status = Column(String(32), nullable=True)
+    category = Column(String(100), nullable=True)
+
+    # JSON-encoded list of alternative categories.
+    alternative_categories = Column(Text, nullable=True)
+
+    recommendation = Column(String(32), nullable=True)
+    recommendation_reason = Column(Text, nullable=True)
+
+    # Relationship
+    evidence = relationship(
+        "Evidence",
+        back_populates="artifacts",
+    )
