@@ -1,7 +1,6 @@
-
 import hashlib
+import json
 import uuid
-from collections import Counter
 from pathlib import Path
 
 from fastapi import (
@@ -13,6 +12,7 @@ from fastapi import (
     Query,
     UploadFile,
 )
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import EVIDENCE_ROOT, MAX_UPLOAD_SIZE_BYTES
@@ -43,29 +43,97 @@ router = APIRouter(
 
 
 def _triage_artifact(artifact: Artifact) -> dict:
-    """Combine stored FTK metadata with extension-based triage."""
+    """Build a triage response from cached classification metadata."""
 
-    classification = classify_file(artifact.file_path)
+    alternative_categories = artifact.alternative_categories or "[]"
+
+    try:
+        alternative_categories = json.loads(alternative_categories)
+    except (TypeError, json.JSONDecodeError):
+        alternative_categories = []
 
     return {
         "id": artifact.id,
         "evidence_id": artifact.evidence_id,
         "source_row_number": artifact.source_row_number,
-        "filename": classification["filename"],
+        "filename": artifact.filename,
         "file_path": artifact.file_path,
         "md5": artifact.md5,
         "sha1": artifact.sha1,
+        "extension": artifact.extension,
+        "extension_status": artifact.extension_status,
+        "category": artifact.category,
+        "alternative_categories": alternative_categories,
+        "recommendation": artifact.recommendation,
+        "recommendation_reason": artifact.recommendation_reason,
+    }
+
+
+def _apply_triage_metadata(artifact_data: dict) -> dict:
+    """Classify an FTK artifact once and attach cached metadata."""
+
+    classification = classify_file(artifact_data["file_path"])
+
+    return {
+        **artifact_data,
+        "filename": classification["filename"],
         "extension": classification["extension"],
         "extension_status": classification["extension_status"],
         "category": classification["category"],
-        "alternative_categories": classification[
-            "alternative_categories"
-        ],
+        "alternative_categories": json.dumps(
+            classification["alternative_categories"]
+        ),
         "recommendation": classification["recommendation"],
-        "recommendation_reason": classification[
-            "recommendation_reason"
-        ],
+        "recommendation_reason": classification["recommendation_reason"],
     }
+
+
+def _triage_query(
+    db: Session,
+    evidence_id: int,
+    category: str | None = None,
+    extension_status: str | None = None,
+    recommendation: str | None = None,
+    search: str | None = None,
+):
+    """Build a database-side FTK triage query."""
+
+    query = db.query(Artifact).filter(
+        Artifact.evidence_id == evidence_id
+    )
+
+    if category:
+        query = query.filter(
+            func.lower(Artifact.category) == category.lower()
+        )
+
+    if extension_status:
+        query = query.filter(
+            func.lower(Artifact.extension_status)
+            == extension_status.lower()
+        )
+
+    if recommendation:
+        query = query.filter(
+            func.lower(Artifact.recommendation)
+            == recommendation.lower()
+        )
+
+    if search:
+        search_filter = search.strip().lower()
+
+        if search_filter:
+            query = query.filter(
+                or_(
+                    func.lower(Artifact.filename).contains(search_filter),
+                    func.lower(Artifact.file_path).contains(search_filter),
+                    func.lower(Artifact.md5).contains(search_filter),
+                    func.lower(Artifact.sha1).contains(search_filter),
+                    func.lower(Artifact.extension).contains(search_filter),
+                )
+            )
+
+    return query
 
 
 @router.get(
@@ -111,30 +179,76 @@ def get_ftk_triage_summary(
             detail="Evidence record not found.",
         )
 
-    category_counts = Counter()
-    extension_counts = Counter()
-    status_counts = Counter()
-    recommendation_counts = Counter()
-
-    total_artifacts = 0
-
-    artifacts = (
-        db.query(Artifact)
-        .filter(Artifact.evidence_id == evidence_id)
-        .order_by(Artifact.source_row_number.asc())
-        .yield_per(1000)
+    base_query = db.query(Artifact).filter(
+        Artifact.evidence_id == evidence_id
     )
 
-    for artifact in artifacts:
-        result = _triage_artifact(artifact)
+    total_artifacts = base_query.with_entities(
+        func.count(Artifact.id)
+    ).scalar() or 0
 
-        total_artifacts += 1
-        category_counts[result["category"]] += 1
-        status_counts[result["extension_status"]] += 1
-        recommendation_counts[result["recommendation"]] += 1
+    category_rows = (
+        base_query.with_entities(
+            Artifact.category,
+            func.count(Artifact.id),
+        )
+        .group_by(Artifact.category)
+        .all()
+    )
 
-        extension = result["extension"] or "(no extension)"
-        extension_counts[extension] += 1
+    status_rows = (
+        base_query.with_entities(
+            Artifact.extension_status,
+            func.count(Artifact.id),
+        )
+        .group_by(Artifact.extension_status)
+        .all()
+    )
+
+    recommendation_rows = (
+        base_query.with_entities(
+            Artifact.recommendation,
+            func.count(Artifact.id),
+        )
+        .group_by(Artifact.recommendation)
+        .all()
+    )
+
+    extension_rows = (
+        base_query.with_entities(
+            func.coalesce(
+                Artifact.extension,
+                "(no extension)",
+            ),
+            func.count(Artifact.id),
+        )
+        .group_by(Artifact.extension)
+        .all()
+    )
+
+    category_counts = {
+        key: count
+        for key, count in category_rows
+        if key is not None
+    }
+
+    status_counts = {
+        key: count
+        for key, count in status_rows
+        if key is not None
+    }
+
+    recommendation_counts = {
+        key: count
+        for key, count in recommendation_rows
+        if key is not None
+    }
+
+    extension_counts = {
+        key: count
+        for key, count in extension_rows
+        if key is not None
+    }
 
     return {
         "evidence_id": evidence_id,
@@ -144,9 +258,7 @@ def get_ftk_triage_summary(
         "recommendation_counts": dict(
             sorted(recommendation_counts.items())
         ),
-        "extension_counts": dict(
-            sorted(extension_counts.items())
-        ),
+        "extension_counts": dict(sorted(extension_counts.items())),
     }
 
 
@@ -170,8 +282,7 @@ def get_ftk_triage_results(
     """
     Retrieve paginated and filterable FTK triage results.
 
-    Filtering is performed before pagination so that page totals
-    represent the filtered results rather than raw database rows.
+    Filtering, counting and pagination are performed by the database.
     """
 
     evidence = evidence_crud.get_evidence(db, evidence_id)
@@ -182,70 +293,39 @@ def get_ftk_triage_results(
             detail="Evidence record not found.",
         )
 
-    category_filter = category.lower() if category else None
-    status_filter = (
-        extension_status.lower()
-        if extension_status
-        else None
+    query = _triage_query(
+        db=db,
+        evidence_id=evidence_id,
+        category=category.strip() if category else None,
+        extension_status=(
+            extension_status.strip()
+            if extension_status
+            else None
+        ),
+        recommendation=(
+            recommendation.strip()
+            if recommendation
+            else None
+        ),
+        search=search,
     )
-    recommendation_filter = (
-        recommendation.lower()
-        if recommendation
-        else None
-    )
-    search_filter = search.strip().lower() if search else None
 
-    total_matches = 0
-    results = []
+    total_matches = query.with_entities(
+        func.count(Artifact.id)
+    ).scalar() or 0
 
     artifacts = (
-        db.query(Artifact)
-        .filter(Artifact.evidence_id == evidence_id)
+        query
         .order_by(Artifact.source_row_number.asc())
-        .yield_per(1000)
+        .offset(offset)
+        .limit(limit)
+        .all()
     )
 
-    for artifact in artifacts:
-        result = _triage_artifact(artifact)
-
-        if (
-            category_filter
-            and result["category"].lower() != category_filter
-        ):
-            continue
-
-        if (
-            status_filter
-            and result["extension_status"].lower() != status_filter
-        ):
-            continue
-
-        if (
-            recommendation_filter
-            and result["recommendation"].lower()
-            != recommendation_filter
-        ):
-            continue
-
-        if search_filter:
-            searchable_values = (
-                result["filename"],
-                result["file_path"],
-                result["md5"],
-                result["sha1"],
-                result["extension"] or "",
-            )
-
-            if not any(
-                search_filter in str(value).lower()
-                for value in searchable_values
-            ):
-                continue
-
-        if total_matches >= offset and len(results) < limit:
-            results.append(result)
-
-        total_matches += 1
+    results = [
+        _triage_artifact(artifact)
+        for artifact in artifacts
+    ]
 
     return {
         "evidence_id": evidence_id,
@@ -312,7 +392,7 @@ def import_ftk_csv(
                 file_hash.update(chunk)
                 destination.write(chunk)
 
-        # Parse and validate every row before database insertion.
+        # Parse, validate and classify every row before database insertion.
         for row in parse_ftk_csv(stored_path):
             issues = validate_ftk_row(row)
 
@@ -327,7 +407,11 @@ def import_ftk_csv(
                 )
                 continue
 
-            artifacts_data.append(normalize_ftk_row(row))
+            normalized_artifact = normalize_ftk_row(row)
+
+            artifacts_data.append(
+                _apply_triage_metadata(normalized_artifact)
+            )
 
         if validation_errors:
             raise HTTPException(

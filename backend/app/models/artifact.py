@@ -1,4 +1,5 @@
-﻿from datetime import datetime, timezone
+﻿
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
@@ -22,26 +23,6 @@ class Artifact(Base):
             "ix_artifacts_evidence_source_row",
             "evidence_id",
             "source_row_number",
-        ),
-        Index(
-            "ix_artifacts_evidence_category",
-            "evidence_id",
-            "category",
-        ),
-        Index(
-            "ix_artifacts_evidence_extension_status",
-            "evidence_id",
-            "extension_status",
-        ),
-        Index(
-            "ix_artifacts_evidence_recommendation",
-            "evidence_id",
-            "recommendation",
-        ),
-        Index(
-            "ix_artifacts_evidence_extension",
-            "evidence_id",
-            "extension",
         ),
     )
 

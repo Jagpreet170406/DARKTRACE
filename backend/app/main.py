@@ -1,3 +1,4 @@
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -15,6 +16,7 @@ from app.core.config import (
     CHROMA_ROOT,
 )
 from app.core.database import Base, engine
+from app.core.triage_migration import migrate_artifact_triage_metadata
 from app.models.evidence import Evidence
 from app.models.artifact import Artifact  # noqa: F401
 
@@ -26,6 +28,9 @@ async def lifespan(app: FastAPI):
 
     # Create database tables if they do not exist
     Base.metadata.create_all(bind=engine)
+
+    # Add and backfill cached FTK triage metadata
+    migrate_artifact_triage_metadata(engine)
 
     yield
 

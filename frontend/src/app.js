@@ -1,4 +1,3 @@
-
 let started = false;
 
 export function initApp() {
@@ -1803,7 +1802,329 @@ export function initApp() {
     }
   });
 
-  /* ---------- evidence ingestion ---------- */
+
+  /* ---------- YARA rule management and scanning ---------- */
+
+  const yaraStatus = $("#yarastatus");
+  const yaraRulesContainer = $("#yararules");
+  const yaraRuleForm = $("#yararuleform");
+  const yaraRuleFile = $("#yararulefile");
+  const yaraScanForm = $("#yarascanform");
+  const yaraFiles = $("#yarafiles");
+  const yaraScanStatus = $("#yarascanstatus");
+  const yaraResult = $("#yararesult");
+
+  async function yaraFetchJson(url, options = {}) {
+    const response = await fetch(url, options);
+    let data = {};
+
+    try {
+      data = await response.json();
+    } catch {
+      data = {};
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        data.detail || `YARA request failed (${response.status}).`
+      );
+    }
+
+    return data;
+  }
+
+  function yaraFormatBytes(bytes) {
+    if (!Number.isFinite(Number(bytes))) return "Unknown size";
+    const value = Number(bytes);
+
+    if (value < 1024) return `${value} B`;
+    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+
+    return `${(value / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function renderYaraRules(rules) {
+    const ruleCount = $("#yararulecount");
+    const count = Array.isArray(rules) ? rules.length : 0;
+
+    if (ruleCount) {
+      ruleCount.textContent = count === 0
+        ? "No detection rules loaded"
+        : `${count} local detection rule(s) installed`;
+    }
+
+    if (!yaraRulesContainer) return;
+
+    if (!Array.isArray(rules) || rules.length === 0) {
+      yaraRulesContainer.innerHTML =
+        '<p class="sub">No local YARA rules uploaded yet.</p>';
+      return;
+    }
+
+    yaraRulesContainer.innerHTML = `
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>Rule file</th>
+              <th>Size</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rules.map(rule => `
+              <tr>
+                <td>${esc(rule.filename)}</td>
+                <td>${esc(yaraFormatBytes(rule.size_bytes))}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function refreshYaraRules() {
+    const data = await yaraFetchJson("/api/yara/rules");
+    renderYaraRules(data.rules);
+    return data;
+  }
+
+  async function initialiseYara() {
+    if (!yaraStatus) return;
+
+    try {
+      const [health, rules] = await Promise.all([
+        yaraFetchJson("/api/yara/health"),
+        yaraFetchJson("/api/yara/rules")
+      ]);
+
+      yaraStatus.textContent = "Available";
+
+      renderYaraRules(rules.rules);
+    } catch (error) {
+      yaraStatus.textContent = "Unavailable";
+
+      const ruleCount = $("#yararulecount");
+      if (ruleCount) {
+        ruleCount.textContent = "Rule information unavailable";
+      }
+
+      if (yaraRulesContainer) {
+        yaraRulesContainer.innerHTML =
+          `<p class="sub">${esc(error.message)}</p>`;
+      }
+    }
+  }
+
+  if (yaraRuleForm) {
+    yaraRuleForm.addEventListener("submit", async event => {
+      event.preventDefault();
+
+      const file = yaraRuleFile?.files?.[0];
+
+      if (!file) {
+        alert("Please select a YARA rule file.");
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const submitButton = yaraRuleForm.querySelector('button[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
+
+      try {
+        const result = await yaraFetchJson("/api/yara/rules", {
+          method: "POST",
+          body: formData
+        });
+
+        if (yaraStatus) {
+          yaraStatus.textContent =
+            `Rule uploaded: ${result.filename}`;
+        }
+
+        yaraRuleForm.reset();
+        await refreshYaraRules();
+      } catch (error) {
+        if (yaraStatus) {
+          yaraStatus.textContent = `Rule upload failed: ${error.message}`;
+        }
+      } finally {
+        if (submitButton) submitButton.disabled = false;
+      }
+    });
+  }
+
+  function renderYaraResults(data) {
+    if (!yaraResult) return;
+
+    if (!Array.isArray(data.results) || data.results.length === 0) {
+      yaraResult.innerHTML =
+        '<p class="sub">No scan results were returned.</p>';
+      return;
+    }
+
+    yaraResult.innerHTML = `
+      <div class="stats">
+        <div class="stat">
+          <span class="sub">Files scanned</span>
+          <strong>${esc(data.total_files)}</strong>
+        </div>
+        <div class="stat">
+          <span class="sub">Files with matches</span>
+          <strong>${data.results.filter(item =>
+            item.status === "success" && item.scan_result === "match"
+          ).length}</strong>
+        </div>
+        <div class="stat">
+          <span class="sub">Errors</span>
+          <strong>${data.results.filter(item =>
+            item.status === "error"
+          ).length}</strong>
+        </div>
+      </div>
+
+      ${data.results.map(item => {
+        if (item.status !== "success") {
+          return `
+            <div class="card" style="margin-top:12px">
+              <strong>${esc(item.filename)}</strong>
+              <p class="sub">Error: ${esc(item.error || "Scan failed.")}</p>
+            </div>
+          `;
+        }
+
+        const matched = item.scan_result === "match";
+
+        return `
+          <div class="card" style="margin-top:12px">
+            <h4>${esc(item.filename)}</h4>
+            <p>
+              <strong>${matched ? "Match detected" : "No match"}</strong>
+              — ${esc(item.match_count)} matching rule(s)
+            </p>
+
+            ${Array.isArray(item.matches) && item.matches.length
+              ? item.matches.map(match => `
+                <div style="margin-top:12px">
+                  <strong>Rule: ${esc(match.rule)}</strong>
+                  <p class="sub">Namespace: ${esc(match.namespace)}</p>
+
+                  ${match.tags?.length
+                    ? `<p class="sub">Tags: ${esc(match.tags.join(", "))}</p>`
+                    : ""}
+
+                  ${match.metadata && Object.keys(match.metadata).length
+                    ? `
+                      <div style="margin-top:12px">
+                        <strong>Rule Metadata</strong>
+                        <div style="display:grid;gap:6px;margin-top:8px">
+                          ${Object.entries(match.metadata).map(([key, value]) => `
+                            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                              <span class="sub" style="min-width:100px;text-transform:capitalize">${esc(key.replace(/_/g, " "))}:</span>
+                              <span>${esc(value)}</span>
+                            </div>
+                          `).join("")}
+                        </div>
+                      </div>
+                    `
+                    : ""}
+
+                  ${Array.isArray(match.matched_strings) &&
+                    match.matched_strings.length
+                    ? `
+                      <div class="tw">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Identifier</th>
+                              <th>Offset</th>
+                              <th>Length</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            ${match.matched_strings.map(stringMatch => `
+                              <tr>
+                                <td>${esc(stringMatch.identifier)}</td>
+                                <td>${esc(stringMatch.offset)}</td>
+                                <td>${esc(stringMatch.length)}</td>
+                              </tr>
+                            `).join("")}
+                          </tbody>
+                        </table>
+                      </div>
+                    `
+                    : ""}
+                </div>
+              `).join("")
+              : ""}
+
+            <p class="sub">
+              ${esc(item.interpretation ||
+                "YARA matches are investigative indicators, not proof that a file is malicious.")}
+            </p>
+          </div>
+        `;
+      }).join("")}
+    `;
+  }
+
+  if (yaraScanForm) {
+    yaraScanForm.addEventListener("submit", async event => {
+      event.preventDefault();
+
+      const files = Array.from(yaraFiles?.files || []);
+
+      if (files.length === 0) {
+        alert("Please select at least one file to scan.");
+        return;
+      }
+
+      const formData = new FormData();
+
+      files.forEach(file => {
+        formData.append("files", file);
+      });
+
+      const submitButton = yaraScanForm.querySelector('button[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
+
+      if (yaraScanStatus) {
+        yaraScanStatus.textContent =
+          `Scanning ${files.length} file(s) with local YARA rules...`;
+      }
+
+      if (yaraResult) {
+        yaraResult.innerHTML = "";
+      }
+
+      try {
+        const data = await yaraFetchJson("/api/yara/scan", {
+          method: "POST",
+          body: formData
+        });
+
+        renderYaraResults(data);
+
+        if (yaraScanStatus) {
+          yaraScanStatus.textContent =
+            `YARA scan completed. ${data.total_files} file(s) processed.`;
+        }
+      } catch (error) {
+        if (yaraScanStatus) {
+          yaraScanStatus.textContent =
+            `YARA scan failed: ${error.message}`;
+        }
+      } finally {
+        if (submitButton) submitButton.disabled = false;
+      }
+    });
+  }
+
+  initialiseYara();
+
+/* ---------- evidence ingestion ---------- */
 
   async function sha(file) {
     const b = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());

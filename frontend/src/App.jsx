@@ -472,7 +472,77 @@ export default function App() {
                 </p>
               </div>
             </div>
-          </section>
+
+{/* YARA Rule Scanning */}
+<div className="card" style={{ marginTop: "20px" }}>
+  <h3>YARA Rule Scanning</h3>
+  <p className="sub">
+    Scan exported forensic files against locally stored YARA rules.
+    YARA matches are investigative indicators, not proof that a file is malicious.
+  </p>
+
+  <div style={{ marginBottom: "16px" }}>
+  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+    <span style={{ fontSize: "13px", fontWeight: 600 }}>Detection Engine</span>
+    <span id="yarastatus" style={{ fontSize: "12px", fontWeight: 500 }}>
+      Checking availability...
+    </span>
+  </div>
+  <p id="yararulecount" className="sub" style={{ fontSize: "12px", marginTop: "4px" }}>
+    Checking installed rules...
+  </p>
+</div>
+<div className="card" style={{ marginBottom: "16px" }}>
+    <h4>Local YARA Rules</h4>
+    <p className="sub">Upload valid .yar or .yara rule files (maximum 1 MiB).</p>
+
+    <form id="yararuleform">
+      <div className="f">
+        <label htmlFor="yararulefile">YARA rule file</label>
+        <input
+          id="yararulefile"
+          type="file"
+          accept=".yar,.yara"
+          required
+        />
+      </div>
+      <button className="btn primary" type="submit">Add Rule to Library</button>
+    </form>
+
+    <div id="yararules" style={{ marginTop: "14px" }}>
+      <p className="sub">Loading rules...</p>
+    </div>
+  </div>
+
+  <div className="card">
+    <h4>Scan Exported Files</h4>
+    <p className="sub">
+      Export files from FTK Imager before scanning. This scanner accepts
+      individual exported files, not FTK CSV paths or an entire E01 image.
+    </p>
+
+    <form id="yarascanform">
+      <div className="f">
+        <label htmlFor="yarafiles">Files to scan</label>
+        <input
+          id="yarafiles"
+          type="file"
+          multiple
+          required
+        />
+      </div>
+      <button className="btn primary" type="submit">Scan Selected Files</button>
+    </form>
+
+    <p className="sub" id="yarascanstatus" role="status">
+      No YARA scan performed yet.
+    </p>
+
+    <div id="yararesult">
+      <p className="sub">Scan results will appear here.</p>
+    </div>
+  </div>
+</div></section>
 
           {/* Ingest */}
           <section className="view" id="v-ingest">
