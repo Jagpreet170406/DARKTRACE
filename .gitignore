@@ -1,4 +1,4 @@
-
+```gitignore
 # ==========================================
 # Python
 # ==========================================
@@ -6,19 +6,32 @@ __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
+*.so
+.Python
 .venv/
 venv/
 env/
 ENV/
+pip-wheel-metadata/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+htmlcov/
 
 # ==========================================
 # Node.js / React / Vite
 # ==========================================
 node_modules/
 dist/
+build/
+coverage/
+.vite/
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
+*.tsbuildinfo
 
 # ==========================================
 # Environment variables and secrets
@@ -26,6 +39,13 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
 
 # ==========================================
 # Database and forensic evidence
@@ -33,6 +53,7 @@ pnpm-debug.log*
 *.db
 *.sqlite
 *.sqlite3
+*.db-journal
 data/*
 !data/.gitkeep
 
@@ -43,18 +64,55 @@ data/*
 *.gguf
 *.safetensors
 *.bin
+*.pt
+*.pth
+*.onnx
+*.h5
+*.keras
 
 # ==========================================
-# Logs
+# Logs and runtime artifacts
 # ==========================================
 *.log
 logs/
+*.pid
+*.seed
+
+# ==========================================
+# Backup files and temporary artifacts
+# ==========================================
+*backup*
+*.bak
+*.backup
+*.old
+*.orig
+*.tmp
+*.temp
+*.swp
+*.swo
+*.save
+*.disabled
+*~
+
+# ==========================================
+# YARA temporary test artifacts
+# ==========================================
+frontend/yara*_test.txt
+
+# ==========================================
+# Testing artifacts
+# ==========================================
+.nyc_output/
+test-results/
+playwright-report/
 
 # ==========================================
 # IDE and editor settings
 # ==========================================
 .vscode/
 .idea/
+*.sublime-workspace
+*.sublime-project
 
 # ==========================================
 # Operating system files
@@ -62,6 +120,18 @@ logs/
 .DS_Store
 Thumbs.db
 Desktop.ini
+$RECYCLE.BIN/
 
-node_modules
-dist
+# ==========================================
+# Virtual environments
+# ==========================================
+.python-version
+
+# ==========================================
+# Miscellaneous
+# ==========================================
+*.stackdump
+.cache/
+temp/
+tmp/
+```

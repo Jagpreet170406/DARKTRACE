@@ -1,7 +1,13 @@
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import inspect, text
+
+from app.routes.ftk import router as ftk_router
+from app.routes.magika import router as magika_router
+from app.routes.yara import router as yara_router
+from app.routes.evidence import router as evidence_router
 
 from app.core.config import (
     initialise_storage,
@@ -10,8 +16,9 @@ from app.core.config import (
     CHROMA_ROOT,
 )
 from app.core.database import Base, engine
+from app.core.triage_migration import migrate_artifact_triage_metadata
 from app.models.evidence import Evidence
-from app.routes.evidence import router as evidence_router
+from app.models.artifact import Artifact  # noqa: F401
 
 
 @asynccontextmanager
@@ -21,6 +28,9 @@ async def lifespan(app: FastAPI):
 
     # Create database tables if they do not exist
     Base.metadata.create_all(bind=engine)
+
+    # Add and backfill cached FTK triage metadata
+    migrate_artifact_triage_metadata(engine)
 
     yield
 
@@ -34,6 +44,9 @@ app = FastAPI(
 
 # Register API routers
 app.include_router(evidence_router)
+app.include_router(ftk_router)
+app.include_router(magika_router)
+app.include_router(yara_router)
 
 
 @app.get("/")

@@ -72,7 +72,7 @@ const live = () => (P && P.list ? P.list.filter(p => !p.archived) : []);
 if (!P || !live().length) P = seed();
 const cur = () => P.list.find(p => p.id === P.active && !p.archived) || live()[0];
 P.active = cur().id; if (!cur().cases.includes(P.activeCase)) P.activeCase = cur().cases[0] || "";
-const save = () => { try { localStorage.setItem("dt-projects-v1", JSON.stringify(P)); } catch {} };
+const save = () => { try { localStorage.setItem("dt-projects-v1", JSON.stringify(P)); } catch { /* Keep the current session usable if local storage is unavailable. */ } };
 const rel = t => { const d = Math.floor((Date.now() - t) / DAY); return d < 1 ? "today" : d === 1 ? "yesterday" : d + " days ago"; };
 const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 const touch = p => { p.updated = Date.now(); save(); };
@@ -153,7 +153,7 @@ $("#pform").onsubmit = e => {
 };
 
 /* ---------- routing ---------- */
-const titles = { dashboard: "Overview", ai: "Local AI & RAG Engine", android: "Android Autopsy", registry: "Windows Registry Forensics", fs: "File System Forensics", reports: "Incident Reports", ingest: "Evidence Ingestion", projects: "Projects", custody: "Chain of Custody" };
+const titles = { dashboard: "Overview", ai: "Local AI & RAG Engine", android: "Android Autopsy", registry: "Windows Registry Forensics", fs: "File System Forensics", reports: "Incident Reports", ftk: "FTK Imager Analysis", ingest: "Evidence Ingestion", projects: "Projects", custody: "Chain of Custody" };
 function route() {
   const v = titles[location.hash.slice(1)] ? location.hash.slice(1) : "dashboard";
   $$(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
@@ -235,7 +235,513 @@ drawPaper();
 const doc = () => `<!doctype html><meta charset="utf-8"><title>${esc($("#rtitle").value)}</title><body style="font-family:sans-serif;max-width:760px;margin:40px auto">${paper().replace("assets/logo.png", "")}`;
 $("#xhtml").onclick = () => { download("darktrace-report.html", doc(), "text/html"); toast("HTML report exported"); };
 $("#xpdf").onclick = () => { location.hash = "reports"; setTimeout(() => print(), 100); };
-$("#xjson").onclick = () => { download("findings.json", JSON.stringify({ case: $("#case").value, findings, timeline, evidence: evidence.map(e => e.name) }, null, 2), "application/json"); toast("Findings JSON exported"); };
+$("#xjson").onclick = () => { download("findings.json", JSON.stringify({ case: $("#case").value, findings, timeline, evidence: evidence.map(e => e.name) }, null, 2), "application/json"); };
+
+
+/* ---------- FTK CSV upload ---------- */
+
+const ftkForm = $("#ftkform");
+
+const FTK_PAGE_SIZE = 50;
+
+let ftkEvidenceSummary = null;
+let ftkArtifactTotal = 0;
+let ftkArtifactOffset = 0;
+let ftkArtifactRows = [];
+
+function renderFtkResults() {
+  if (!ftkEvidenceSummary) return;
+
+  const evidence = ftkEvidenceSummary;
+  const currentPage = Math.floor(ftkArtifactOffset / FTK_PAGE_SIZE) + 1;
+  const totalPages = Math.max(
+    1,
+    Math.ceil(ftkArtifactTotal / FTK_PAGE_SIZE)
+  );
+
+  const artifactRows = ftkArtifactRows.length
+    ? ftkArtifactRows.map(artifact => `
+        <tr>
+          <td>${esc(artifact.source_row_number)}</td>
+          <td>
+            <code class="ftk-hash">${esc(artifact.md5)}</code>
+          </td>
+          <td class="ftk-path">${esc(artifact.file_path)}</td>
+        </tr>
+      `).join("")
+    : `
+        <tr>
+          <td colspan="3">No artifacts found.</td>
+        </tr>
+      `;
+
+  $("#ftkresult").innerHTML = `
+    <div class="row">
+      <div class="t">
+        <b>${esc(evidence.evidence_name)}</b>
+        <small>Evidence ID: ${esc(evidence.id)}</small>
+      </div>
+      <span class="tg ok">IMPORTED</span>
+    </div>
+
+    <p>Source: ${esc(evidence.source_tool)}</p>
+    <p>File: ${esc(evidence.file_name)}</p>
+
+    <p>
+      Artifacts imported:
+      <b>${esc(ftkArtifactTotal)}</b>
+    </p>
+
+    <h4>Uploaded CSV integrity</h4>
+    <p class="sub">SHA-256 of the original uploaded CSV:</p>
+    <code class="ftk-hash">${esc(evidence.file_hash || "Not available")}</code>
+
+    <h4>Imported artifact hashes</h4>
+    <p class="sub">
+      MD5 values extracted from the FTK CSV.
+      Showing ${ftkArtifactRows.length} of ${ftkArtifactTotal} artifacts.
+    </p>
+
+    <div class="tw">
+      <table>
+        <thead>
+          <tr>
+            <th>CSV Row</th>
+            <th>MD5</th>
+            <th>File Path</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${artifactRows}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="row ftk-pagination">
+      <button
+        type="button"
+        class="btn ghost"
+        id="ftkprevious"
+        ${ftkArtifactOffset === 0 ? "disabled" : ""}
+      >
+        Previous
+      </button>
+
+      <span class="sub">
+        Page ${currentPage} of ${totalPages}
+      </span>
+
+      <button
+        type="button"
+        class="btn ghost"
+        id="ftknext"
+        ${ftkArtifactOffset + ftkArtifactRows.length >= ftkArtifactTotal ? "disabled" : ""}
+      >
+        Next
+      </button>
+    </div>
+  `;
+
+  $("#ftkprevious").onclick = () => {
+    if (ftkArtifactOffset >= FTK_PAGE_SIZE) {
+      loadFtkArtifacts(
+        evidence.id,
+        ftkArtifactOffset - FTK_PAGE_SIZE
+      );
+    }
+  };
+
+  $("#ftknext").onclick = () => {
+    if (ftkArtifactOffset + ftkArtifactRows.length < ftkArtifactTotal) {
+      loadFtkArtifacts(
+        evidence.id,
+        ftkArtifactOffset + FTK_PAGE_SIZE
+      );
+    }
+  };
+}
+
+async function loadFtkArtifacts(evidenceId, offset = 0) {
+  const result = $("#ftkresult");
+
+  result.innerHTML = `
+    <p class="sub">Loading imported artifact hashes...</p>
+  `;
+
+  try {
+    const response = await fetch(
+      `/api/ftk/evidence/${encodeURIComponent(evidenceId)}/artifacts?limit=${FTK_PAGE_SIZE}&offset=${offset}`
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      const detail = typeof data.detail === "string"
+        ? data.detail
+        : data.detail?.message || "Could not retrieve FTK artifacts.";
+
+      throw new Error(detail);
+    }
+
+    ftkArtifactRows = data;
+    ftkArtifactOffset = offset;
+
+    renderFtkResults();
+
+  } catch (error) {
+    result.innerHTML = `
+      <p class="sub">
+        Could not load artifact hashes.
+        ${esc(error.message)}
+      </p>
+    `;
+  }
+}
+
+ftkForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const status = $("#ftkstatus");
+  const result = $("#ftkresult");
+  const submitButton = ftkForm.querySelector('button[type="submit"]');
+
+  const evidenceName = $("#ftkevidencename").value.trim();
+  const description = $("#ftkdescription").value.trim();
+  const csvFile = $("#ftkcsv").files[0];
+
+  if (!evidenceName || !csvFile) {
+    status.textContent = "Please provide an evidence name and CSV file.";
+    return;
+  }
+
+  if (!csvFile.name.toLowerCase().endsWith(".csv")) {
+    status.textContent = "Only CSV files are accepted.";
+    return;
+  }
+
+  const formData = new FormData();
+
+  formData.append("evidence_name", evidenceName);
+  formData.append("description", description);
+  formData.append("csv_file", csvFile);
+
+  submitButton.disabled = true;
+  status.textContent = "Uploading and processing FTK CSV...";
+  result.textContent = "Import in progress...";
+
+  ftkEvidenceSummary = null;
+  ftkArtifactRows = [];
+  ftkArtifactTotal = 0;
+  ftkArtifactOffset = 0;
+
+  try {
+    const response = await fetch("/api/ftk/import", {
+      method: "POST",
+      body: formData
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      let error = data.detail || data;
+
+      if (typeof error === "string") {
+        try {
+          const parsed = JSON.parse(error);
+
+          if (parsed && typeof parsed === "object") {
+            error = parsed;
+          }
+        } catch {
+          // Keep the original error message.
+        }
+      }
+
+      const message = typeof error === "string"
+        ? error
+        : error.message || "The FTK import could not be completed.";
+
+      const errors = Array.isArray(error.errors)
+        ? error.errors
+        : [];
+
+      status.textContent = `Import failed (HTTP ${response.status}).`;
+
+      result.innerHTML = `
+        <div class="row">
+          <b>Import failed</b>
+          <span class="tg hi">HTTP ${response.status}</span>
+        </div>
+
+        <p class="sub">${esc(message)}</p>
+
+        ${
+          errors.length
+            ? `
+              <h4>Validation errors</h4>
+              ${errors.map(issue => `
+                <div class="card">
+                  <div class="row">
+                    <b>${esc(issue.field || "Unknown field")}</b>
+                    <span class="tg hi">
+                      Row ${esc(issue.row_number ?? "Unknown")}
+                    </span>
+                  </div>
+                  <p class="sub">
+                    ${esc(issue.message || "Validation failed.")}
+                  </p>
+                </div>
+              `).join("")}
+            `
+            : ""
+        }
+      `;
+
+      return;
+    }
+
+    ftkEvidenceSummary = data.evidence;
+    ftkArtifactTotal = data.imported_artifacts;
+
+    status.textContent = "FTK CSV imported successfully.";
+
+    toast("FTK CSV imported successfully");
+
+    await loadFtkArtifacts(data.evidence.id, 0);
+
+  } catch (error) {
+    status.textContent = "Could not connect to the backend.";
+
+    result.textContent =
+      "The backend could not be reached. Check the connection and try again.";
+
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+
+/* ---------- Magika file type analysis ---------- */
+
+const magikaForm = $("#magikaform");
+
+function renderMagikaResults(results) {
+  const resultContainer = $("#magikaresult");
+
+  if (!results.length) {
+    resultContainer.innerHTML = `
+      <p class="sub">No analysis results were returned.</p>
+    `;
+    return;
+  }
+
+  const successful = results.filter(item => item.status === "success");
+  const mismatches = successful.filter(item => item.mismatch === true);
+  const errors = results.filter(item => item.status !== "success");
+
+  const resultCards = results.map(item => {
+    if (item.status !== "success") {
+      return `
+        <div class="card" style="margin-top: 12px;">
+          <div class="row">
+            <div class="t">
+              <b>${esc(item.filename || "Unknown file")}</b>
+              <small>File analysis could not be completed.</small>
+            </div>
+            <span class="tg hi">ERROR</span>
+          </div>
+          <p class="sub">${esc(item.error || "Unknown analysis error.")}</p>
+        </div>
+      `;
+    }
+
+    const matches = item.extension_matches;
+    const statusBadge = matches === true
+      ? '<span class="tg ok">EXTENSION MATCH</span>'
+      : matches === false
+        ? '<span class="tg hi">EXTENSION MISMATCH</span>'
+        : '<span class="tg md">UNCONFIRMED</span>';
+
+    const actualExtension = item.actual_extension
+      ? `.${esc(item.actual_extension)}`
+      : "No extension";
+
+    const validExtensions = Array.isArray(item.valid_extensions)
+      && item.valid_extensions.length
+      ? item.valid_extensions.map(ext => `.${esc(ext)}`).join(", ")
+      : "Not specified";
+
+    const confidence = typeof item.confidence === "number"
+      ? `${(item.confidence * 100).toFixed(2)}%`
+      : "Not available";
+
+    return `
+      <div class="card" style="margin-top: 12px;">
+        <div class="row">
+          <div class="t">
+            <b>${esc(item.filename)}</b>
+            <small>${esc(item.detected_label || "Unknown format")}</small>
+          </div>
+          ${statusBadge}
+        </div>
+
+        <h4>${esc(item.detected_type || "Unknown file type")}</h4>
+
+        <dl class="kv">
+          <dt>Detected MIME type</dt>
+          <dd>${esc(item.mime_type || "Not available")}</dd>
+
+          <dt>File group</dt>
+          <dd>${esc(item.group || "Not available")}</dd>
+
+          <dt>Actual extension</dt>
+          <dd>${actualExtension}</dd>
+
+          <dt>Valid extensions</dt>
+          <dd>${validExtensions}</dd>
+
+          <dt>Detection confidence</dt>
+          <dd>${confidence}</dd>
+        </dl>
+
+        ${
+          matches === false
+            ? `
+              <p class="sub">
+                <strong>Warning:</strong>
+                The file content does not match its filename extension.
+                Review this file as a potential extension spoofing case.
+              </p>
+            `
+            : matches === true
+              ? `
+                <p class="sub">
+                  The detected file type is consistent with its filename extension.
+                </p>
+              `
+              : `
+                <p class="sub">
+                  Extension compatibility could not be confirmed.
+                  Manual review is recommended.
+                </p>
+              `
+        }
+      </div>
+    `;
+  }).join("");
+
+  resultContainer.innerHTML = `
+    <div class="stats" style="margin-top: 16px;">
+      <div class="card">
+        <span>Files analysed</span>
+        <strong>${results.length}</strong>
+      </div>
+
+      <div class="card">
+        <span>Successful</span>
+        <strong>${successful.length}</strong>
+      </div>
+
+      <div class="card">
+        <span>Extension mismatches</span>
+        <strong>${mismatches.length}</strong>
+      </div>
+
+      <div class="card">
+        <span>Errors</span>
+        <strong>${errors.length}</strong>
+      </div>
+    </div>
+
+    <h4>Analysis results</h4>
+    ${resultCards}
+  `;
+}
+
+magikaForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const status = $("#magikastatus");
+  const result = $("#magikaresult");
+  const submitButton = magikaForm.querySelector('button[type="submit"]');
+  const selectedFiles = $("#magikafiles").files;
+
+  if (!selectedFiles.length) {
+    status.textContent = "Please select at least one file.";
+    return;
+  }
+
+  const formData = new FormData();
+
+  for (const file of selectedFiles) {
+    formData.append("files", file);
+  }
+
+  submitButton.disabled = true;
+  status.textContent = `Analysing ${selectedFiles.length} file(s) with local Magika...`;
+
+  result.innerHTML = `
+    <p class="sub">Analysing file contents. Please wait...</p>
+  `;
+
+  try {
+    const response = await fetch("/api/magika/analyze", {
+      method: "POST",
+      body: formData
+    });
+
+    let data;
+
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("The backend returned an invalid response.");
+    }
+
+    if (!response.ok) {
+      const detail = typeof data.detail === "string"
+        ? data.detail
+        : "Magika analysis request failed.";
+
+      throw new Error(detail);
+    }
+
+    if (!Array.isArray(data.results)) {
+      throw new Error("The backend response did not contain analysis results.");
+    }
+
+    renderMagikaResults(data.results);
+
+    const mismatchCount = data.results.filter(
+      item => item.status === "success" && item.mismatch === true
+    ).length;
+
+    const errorCount = data.results.filter(
+      item => item.status !== "success"
+    ).length;
+
+    status.textContent =
+      `Analysis completed: ${data.total_files} file(s), ` +
+      `${mismatchCount} extension mismatch(es), ${errorCount} error(s).`;
+
+    toast("Magika analysis completed");
+
+  } catch (error) {
+    status.textContent = "Magika analysis failed.";
+
+    result.innerHTML = `
+      <div class="row">
+        <b>Analysis failed</b>
+        <span class="tg hi">ERROR</span>
+      </div>
+      <p class="sub">${esc(error.message || "Could not connect to the backend.")}</p>
+    `;
+
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
 
 /* ---------- evidence ingestion ---------- */
 async function sha(file) { const b = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
