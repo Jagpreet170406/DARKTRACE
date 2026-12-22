@@ -1,3 +1,6 @@
+from datetime import datetime
+
+from sqlalchemy import Column, DateTime, Integer, String, Text, func
 from datetime import datetime, timezone
 
 from sqlalchemy import Column, Integer, String, DateTime, Text
@@ -11,6 +14,21 @@ class Evidence(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
+    evidence_name = Column(String(255), nullable=False)
+    source_tool = Column(String(100), nullable=False)
+
+    file_name = Column(String(255), nullable=False)
+    file_path = Column(String(1024), nullable=False)
+    file_hash = Column(String(128), nullable=True)
+
+    evidence_type = Column(String(100), nullable=True)
+    description = Column(Text, nullable=True)
+
+    imported_at = Column(
+        DateTime,
+        nullable=False,
+        server_default=func.now(),
+    )
     # Evidence identification
     evidence_name = Column(String(255), nullable=False)
     source_tool = Column(String(100), nullable=False)
