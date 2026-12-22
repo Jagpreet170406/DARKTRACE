@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
 from app.core.config import MAX_UPLOAD_SIZE_BYTES
@@ -49,7 +48,7 @@ async def analyze_files(
             except ValueError as exc:
                 if "maximum upload size" in str(exc):
                     raise HTTPException(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                         detail=f"{filename} exceeds the maximum upload size.",
                     ) from exc
 

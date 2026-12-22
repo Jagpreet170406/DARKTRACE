@@ -34,19 +34,21 @@ EXTENSION_CATEGORIES = {
         "msi", "msp", "mst", "app", "deb", "rpm", "bin", "elf",
         "so", "dylib", "ko", "apk", "ipa", "appx", "msix",
         "jar", "class", "wasm", "tlb", "ax",
+        "pyd", "acm", "tsp", "ime", "rll", "efi",
     },
     "script": {
         "ps1", "psm1", "psd1", "bat", "cmd", "vbs", "vbe",
         "js", "jse", "wsf", "wsh", "hta", "sh", "bash",
         "zsh", "fish", "py", "pyw", "pl", "pm", "rb",
         "php", "asp", "aspx", "jsp", "jspx", "lua",
-        "tcl", "awk", "sed",
+        "tcl", "awk", "sed", "ps1xml",
     },
     "document": {
         "doc", "docx", "docm", "dot", "dotx", "dotm",
         "odt", "ott", "rtf", "txt", "pdf", "xps",
         "pages", "wpd", "wps", "tex", "md", "markdown",
-        "chm", "h1s",
+        "chm", "h1s", "mo", "wpl", "lex",
+        "jtp", "dic", "h1k", "hlp", "feed-ms",
     },
     "spreadsheet": {
         "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx",
@@ -61,7 +63,7 @@ EXTENSION_CATEGORIES = {
         "zst", "lz", "lzma", "cab", "iso", "img",
         "dmg", "pkg", "ar", "cpio", "jar", "war",
         "ear", "apk", "xar", "ace", "arc", "sit",
-        "sitx", "tgz", "tbz", "txz",
+        "sitx", "tgz", "tbz", "txz", "pak", "xap",
     },
     "image": {
         "jpg", "jpeg", "png", "gif", "bmp", "tif",
@@ -100,6 +102,8 @@ EXTENSION_CATEGORIES = {
         "vmss", "vmssx", "evtx", "evt", "pf",
         "lnk", "automaticdestinations-ms",
         "customdestinations-ms", "reg", "dat",
+        "diagpkg", "regtrans-ms", "log1", "log2",
+        "jrs", "blf",
     },
     "log": {
         "log", "logs", "etl", "trace", "out",
@@ -118,6 +122,12 @@ EXTENSION_CATEGORIES = {
         "mfl", "gdl", "targets", "strings",
         "xsl", "xsd", "tbl", "resx",
 
+        # Additional Windows and application resources
+        "rbf", "msc", "icm", "nlp", "vdf",
+        "default", "imd", "rsp", "mib",
+        "theme", "uninstall", "hxk",
+        "dtd", "lng", "eftx", "library-ms",
+
         # Other application and system configuration
         "browser",
     },
@@ -130,11 +140,12 @@ EXTENSION_CATEGORIES = {
         "erl", "hrl", "hs", "lhs", "scala", "clj",
         "cljs", "fs", "fsx", "vb", "vbs", "pas",
         "pp", "asm", "s", "pl", "pm", "resx", "exp",
+        "inc",
     },
     "web": {
         "html", "htm", "xhtml", "css", "js", "mjs",
         "cjs", "ts", "map", "wasm", "manifest",
-        "xsl", "xsd",
+        "xsl", "xsd", "ascx", "url", "master",
     },
     "certificate": {
         "cer", "crt", "der", "pem", "p7b", "p7c",
@@ -146,7 +157,7 @@ EXTENSION_CATEGORIES = {
     },
     "font": {
         "ttf", "otf", "woff", "woff2", "eot", "fon",
-        "fnt",
+        "fnt", "ttc", "compositefont",
     },
     "virtual_disk": {
         "vmdk", "vhd", "vhdx", "vdi", "qcow",
@@ -212,6 +223,7 @@ MEDIUM_PRIORITY = {
     "presentation",
     "source_code",
     "web",
+    "font",
 }
 
 
@@ -265,7 +277,6 @@ def extract_extension(file_path: str) -> str | None:
     if not filename or filename in {".", ".."}:
         return None
 
-    # Normalise only the local filename used for classification.
     filename = _strip_ftk_hash_suffix(filename)
 
     if not filename or filename.endswith("."):
@@ -292,14 +303,19 @@ def classify_file(file_path: str) -> dict:
         str(file_path).replace("/", "\\")
     )
 
-    # Work on a separate normalised filename.
-    # Never change the original path or displayed filename.
     classification_filename = _strip_ftk_hash_suffix(
         original_filename
     )
     lower_filename = classification_filename.lower()
 
-    extension = extract_extension(file_path)
+    # Recognise only observed DLL-backed Microsoft Office naming patterns.
+    # Other variants, such as REST.IDX_DLL, remain unknown.
+    if lower_filename.endswith(".dll.trx_dll"):
+        extension = "dll"
+    elif lower_filename.endswith(".dll.idx_dll"):
+        extension = "dll"
+    else:
+        extension = extract_extension(file_path)
 
     if not extension:
         return {

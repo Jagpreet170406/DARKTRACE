@@ -108,3 +108,126 @@ def test_original_filename_is_preserved():
 
     assert result["filename"] == "Important_Report.DOCX"
     assert result["extension"] == "docx"
+
+
+@pytest.mark.parametrize(
+    ("extension", "category"),
+    [
+        ("rbf", "configuration"),
+        ("msc", "configuration"),
+        ("icm", "configuration"),
+        ("nlp", "configuration"),
+        ("rll", "executable"),
+        ("ps1xml", "script"),
+        ("pak", "archive"),
+        ("mo", "document"),
+        ("ime", "executable"),
+        ("url", "web"),
+        ("ascx", "web"),
+        ("xap", "archive"),
+        ("ttc", "font"),
+        ("regtrans-ms", "forensic"),
+        ("wpl", "document"),
+        ("log1", "forensic"),
+        ("log2", "forensic"),
+        ("pyd", "executable"),
+        ("acm", "executable"),
+        ("tsp", "executable"),
+        ("inc", "source_code"),
+        ("master", "web"),
+        ("diagpkg", "forensic"),
+    ],
+)
+def test_newly_recognised_extensions(extension, category):
+    result = classify_file(
+        rf"C:\Evidence\sample.{extension}"
+    )
+
+    assert result["extension_status"] == "known"
+    assert result["category"] == category
+
+
+@pytest.mark.parametrize(
+    "extension",
+    [
+        "bcm",
+        "cmb",
+        "elm",
+        "rom",
+        "png0",
+        "uce",
+        "tmp",
+        "rest",
+        "trx_dll",
+    ],
+)
+def test_uncertain_extensions_remain_unknown(extension):
+    result = classify_file(
+        rf"C:\Evidence\sample.{extension}"
+    )
+
+    assert result["extension_status"] == "unknown"
+    assert result["category"] == "unknown"
+    assert result["recommendation"] == "Review"
+
+
+def test_office_dll_trx_dll_is_classified_as_dll():
+    path = r"C:\Evidence\XLSLICER.DLL.trx_dll"
+
+    result = classify_file(path)
+
+    assert result["extension"] == "dll"
+    assert result["extension_status"] == "known"
+    assert result["category"] == "executable"
+    assert result["filename"] == "XLSLICER.DLL.trx_dll"
+
+
+def test_office_rest_trx_dll_remains_unknown():
+    path = r"C:\Evidence\XLINTL32.REST.trx_dll"
+
+    result = classify_file(path)
+
+    assert result["extension"] == "trx_dll"
+    assert result["extension_status"] == "unknown"
+    assert result["category"] == "unknown"
+    assert result["filename"] == "XLINTL32.REST.trx_dll"
+
+
+@pytest.mark.parametrize(
+    ("path", "expected_extension", "expected_category"),
+    [
+        (
+            r"C:\Evidence\kernelbase.dll_ef77984b",
+            "dll",
+            "executable",
+        ),
+        (
+            r"C:\Evidence\ntoskrnl.exe_0fb0ab79",
+            "exe",
+            "executable",
+        ),
+        (
+            r"C:\Evidence\file.tar.gz_a1b2c3d4",
+            ".tar.gz",
+            "archive",
+        ),
+    ],
+)
+def test_ftk_hash_suffix_classification(
+    path,
+    expected_extension,
+    expected_category,
+):
+    result = classify_file(path)
+
+    assert result["extension"] == expected_extension
+    assert result["extension_status"] == "known"
+    assert result["category"] == expected_category
+
+
+def test_original_ftk_hash_suffix_filename_is_preserved():
+    path = r"C:\Evidence\kernelbase.dll_ef77984b"
+
+    result = classify_file(path)
+
+    assert result["filename"] == "kernelbase.dll_ef77984b"

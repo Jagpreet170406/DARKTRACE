@@ -1,9 +1,12 @@
 from contextlib import asynccontextmanager
 
-from app.routes.ftk import router as ftk_router
-from app.routes.magika import router as magika_router
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import inspect, text
+
+from app.routes.ftk import router as ftk_router
+from app.routes.magika import router as magika_router
+from app.routes.yara import router as yara_router
+from app.routes.evidence import router as evidence_router
 
 from app.core.config import (
     initialise_storage,
@@ -14,7 +17,6 @@ from app.core.config import (
 from app.core.database import Base, engine
 from app.models.evidence import Evidence
 from app.models.artifact import Artifact  # noqa: F401
-from app.routes.evidence import router as evidence_router
 
 
 @asynccontextmanager
@@ -39,6 +41,7 @@ app = FastAPI(
 app.include_router(evidence_router)
 app.include_router(ftk_router)
 app.include_router(magika_router)
+app.include_router(yara_router)
 
 
 @app.get("/")
@@ -95,4 +98,3 @@ def database_status():
         "database_connected": True,
         "tables": inspector.get_table_names(),
     }
-

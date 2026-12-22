@@ -3,3 +3,4 @@ uvicorn[standard]
 python-multipart
 sqlalchemy
 magika==1.0.3
+yara-python==4.5.4
