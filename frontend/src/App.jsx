@@ -26,6 +26,7 @@ export default function App() {
             <a href="#registry" data-v="registry"><i>▤</i>Windows Registry<b>REG-01</b></a>
             <a href="#fs" data-v="fs"><i>▦</i>File system<b>FS-01</b></a>
             <a href="#reports" data-v="reports"><i>❏</i>Reports<b>IR-01</b></a>
+            <a href="#macb" data-v="macb"><i>MACB</i>Autopsy MACB<b>MACB-01</b></a>
             <a href="#ftk" data-v="ftk"><i>▨</i>FTK Imager<b>FTK-01</b></a>
 
             <div className="phead">
@@ -544,6 +545,84 @@ export default function App() {
   </div>
 </div></section>
 
+          {/* Autopsy MACB */}
+          <section className="view" id="v-macb">
+            <div className="head">
+              <div>
+                <small>MACB-01 · Autopsy import</small>
+                <h1>Autopsy MACB Analysis</h1>
+                <p>Import exported Autopsy timestamps, review artifact metadata and investigate timestamp divergences.</p>
+              </div>
+              <span className="pill">Local analysis</span>
+            </div>
+
+            <div className="card">
+              <h3>Import Autopsy CSV</h3>
+              <p className="sub">Upload an Autopsy CSV containing Modified, Access, Change and Created timestamps.</p>
+              <form id="macb-upload-form">
+                <label className="f" htmlFor="macb-file">Autopsy MACB CSV file</label>
+                <input id="macb-file" type="file" accept=".csv,text/csv" required />
+                <button className="btn primary" type="submit">Import and analyse CSV</button>
+              </form>
+              <p className="sub" id="macb-upload-status" role="status">No import performed yet.</p>
+            </div>
+
+            <div className="card">
+              <div className="row">
+                <div className="t">
+                  <h3>Import history</h3>
+                  <p className="sub">Select an Autopsy import to inspect its records.</p>
+                </div>
+                <button className="btn ghost" id="macb-refresh" type="button">Refresh</button>
+              </div>
+              <label className="f" htmlFor="macb-import-select">Selected import</label>
+              <select id="macb-import-select">
+                <option value="">Loading imports...</option>
+              </select>
+              <div id="macb-import-summary">
+                <p className="sub">Upload an Autopsy MACB CSV to begin.</p>
+              </div>
+            </div>
+
+            <div className="card">
+              <h3>MACB artifacts</h3>
+              <p className="sub">Timestamps are displayed in UTC. Unavailable source timestamps remain unavailable.</p>
+              <div className="filters">
+                <input id="macb-artifact-search" type="search" placeholder="Search artifact name..." />
+                <select id="macb-allocation-filter">
+                  <option value="">All allocation states</option>
+                  <option value="allocated">Allocated</option>
+                  <option value="unallocated">Unallocated</option>
+                </select>
+              </div>
+              <p className="sub" id="macb-artifact-status" role="status">Select an import to view artifacts.</p>
+              <div className="tw">
+                <table id="macb-artifact-table">
+                  <tbody><tr><td>No MACB artifacts loaded.</td></tr></tbody>
+                </table>
+              </div>
+              <div id="macb-artifact-pagination"></div>
+            </div>
+
+            <div className="card">
+              <h3>Timestamp findings</h3>
+              <p className="sub">Divergences are investigative leads, not proof of timestamp manipulation.</p>
+              <div className="filters">
+                <select id="macb-finding-severity">
+                  <option value="">All severities</option>
+                  <option value="info">Information</option>
+                  <option value="review">Requires review</option>
+                </select>
+              </div>
+              <p className="sub" id="macb-finding-status" role="status">Select an import to view findings.</p>
+              <div className="tw">
+                <table id="macb-finding-table">
+                  <tbody><tr><td>No MACB findings loaded.</td></tr></tbody>
+                </table>
+              </div>
+              <div id="macb-finding-pagination"></div>
+            </div>
+          </section>
           {/* Ingest */}
           <section className="view" id="v-ingest">
             <div className="head">
