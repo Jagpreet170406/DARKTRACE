@@ -1,3 +1,4 @@
+import { initMacb } from "./macb.js";
 let started = false;
 
 export function initApp() {
@@ -517,6 +518,7 @@ export function initApp() {
     fs: "File System Forensics",
     reports: "Incident Reports",
     ftk: "FTK Imager Analysis",
+    macb: "Autopsy MACB Analysis",
     ingest: "Evidence Ingestion",
     projects: "Projects",
     custody: "Chain of Custody"
@@ -2191,6 +2193,7 @@ export function initApp() {
 
   $("#ingested").innerHTML = evidence.map(evRow).join("");
 
+  initMacb();
   renderAll();
   route();
 }
