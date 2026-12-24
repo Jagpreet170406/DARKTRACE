@@ -1,4 +1,3 @@
-
 import unittest
 
 from app.services.ftk.csv_parser import FTKCSVRow
@@ -112,6 +111,42 @@ class TestFTKValidator(unittest.TestCase):
         self.assertEqual(row.md5, original_md5)
         self.assertEqual(row.sha1, original_sha1)
         self.assertEqual(row.file_names, original_filename)
+
+    def test_hashes_with_surrounding_whitespace_are_validated(self):
+        row = self.create_valid_row()
+        original_md5 = row.md5
+        original_sha1 = row.sha1
+
+        row.md5 = f" {original_md5} "
+        row.sha1 = f" {original_sha1} "
+
+        issues = validate_ftk_row(row)
+
+        self.assertEqual(issues, [])
+        self.assertEqual(row.md5, f" {original_md5} ")
+        self.assertEqual(row.sha1, f" {original_sha1} ")
+
+    def test_uppercase_hashes_are_valid(self):
+        row = self.create_valid_row()
+        row.md5 = row.md5.upper()
+        row.sha1 = row.sha1.upper()
+
+        self.assertEqual(validate_ftk_row(row), [])
+        self.assertTrue(is_valid_ftk_row(row))
+
+    def test_long_unicode_forensic_path_is_preserved(self):
+        row = self.create_valid_row()
+        original_path = (
+            "C:\\Evidence\\调查资料\\"
+            + ("重要文件" * 300)
+            + ".txt"
+        )
+        row.file_names = original_path
+
+        issues = validate_ftk_row(row)
+
+        self.assertEqual(issues, [])
+        self.assertEqual(row.file_names, original_path)
 
 
 if __name__ == "__main__":

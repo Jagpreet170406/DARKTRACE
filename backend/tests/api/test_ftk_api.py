@@ -729,3 +729,98 @@ def test_triage_results_preserve_unknown_and_extensionless_files(client):
 
     assert extensionless["extension_status"] == "no_extension"
     assert extensionless["recommendation"] == "Review"
+
+
+# ---------------------------------------------------------
+# FTK evidence isolation tests
+# ---------------------------------------------------------
+
+def test_ftk_artifacts_and_triage_are_isolated_by_evidence(client):
+    test_client, _ = client
+
+    evidence_a_csv = (
+        "MD5,SHA1,FileNames\n"
+        "d41d8cd98f00b204e9800998ecf8427e,"
+        "da39a3ee5e6b4b0d3255bfef95601890afd80709,"
+        "C:\\EvidenceA\\evidence_A.exe\n"
+    )
+
+    evidence_b_csv = (
+        "MD5,SHA1,FileNames\n"
+        "098f6bcd4621d373cade4e832627b4f6,"
+        "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3,"
+        "C:\\EvidenceB\\evidence_B.docx\n"
+    )
+
+    import_a = upload_csv(test_client, evidence_a_csv)
+    import_b = upload_csv(test_client, evidence_b_csv)
+
+    assert import_a.status_code == 201
+    assert import_b.status_code == 201
+
+    evidence_a_id = import_a.json()["evidence"]["id"]
+    evidence_b_id = import_b.json()["evidence"]["id"]
+
+    assert evidence_a_id != evidence_b_id
+
+    artifacts_a = test_client.get(
+        f"/ftk/evidence/{evidence_a_id}/artifacts",
+        headers=auth_headers(),
+    )
+
+    artifacts_b = test_client.get(
+        f"/ftk/evidence/{evidence_b_id}/artifacts",
+        headers=auth_headers(),
+    )
+
+    triage_a = test_client.get(
+        f"/ftk/evidence/{evidence_a_id}/triage",
+        headers=auth_headers(),
+    )
+
+    triage_b = test_client.get(
+        f"/ftk/evidence/{evidence_b_id}/triage",
+        headers=auth_headers(),
+    )
+
+    assert artifacts_a.status_code == 200
+    assert artifacts_b.status_code == 200
+    assert triage_a.status_code == 200
+    assert triage_b.status_code == 200
+
+    assert len(artifacts_a.json()) == 1
+    assert len(artifacts_b.json()) == 1
+
+    assert artifacts_a.json()[0]["file_path"] == (
+        r"C:\EvidenceA\evidence_A.exe"
+    )
+    assert artifacts_b.json()[0]["file_path"] == (
+        r"C:\EvidenceB\evidence_B.docx"
+    )
+
+    triage_a_results = triage_a.json()["results"]
+    triage_b_results = triage_b.json()["results"]
+
+    assert len(triage_a_results) == 1
+    assert len(triage_b_results) == 1
+
+    assert triage_a_results[0]["filename"] == "evidence_A.exe"
+    assert triage_b_results[0]["filename"] == "evidence_B.docx"
+
+    assert all(
+        "evidence_B" not in item["file_path"]
+        for item in artifacts_a.json()
+    )
+    assert all(
+        "evidence_A" not in item["file_path"]
+        for item in artifacts_b.json()
+    )
+
+    assert all(
+        item["filename"] != "evidence_B.docx"
+        for item in triage_a_results
+    )
+    assert all(
+        item["filename"] != "evidence_A.exe"
+        for item in triage_b_results
+    )
