@@ -52,6 +52,7 @@ class TestVectorStoreCaseIsolation(unittest.TestCase):
         )
 
     def tearDown(self):
+        vector_store.close_client()
         self.embedding_patch.stop()
         self.storage_patch.stop()
         self.temp_directory.cleanup()
@@ -1123,6 +1124,53 @@ class TestRAGCaseIsolation(unittest.TestCase):
         )
         self.assertEqual(result["sources"], [])
         mock_llm.assert_not_called()
+
+    def test_multiple_query_result_batches_fail_closed(self):
+        class FakeCollection:
+            def count(self):
+                return 1
+
+            def query(self, **kwargs):
+                return {
+                    "documents": [
+                        ["Evidence."],
+                        ["Unexpected evidence."]
+                    ],
+                    "metadatas": [
+                        [{
+                            "case_id": "case-A",
+                            "reference_id": "REF-A",
+                            "source": "FTK",
+                            "artifact_type": "file"
+                        }],
+                        [{
+                            "case_id": "case-A",
+                            "reference_id": "REF-B",
+                            "source": "FTK",
+                            "artifact_type": "file"
+                        }]
+                    ],
+                    "distances": [
+                        [0.1],
+                        [0.2]
+                    ]
+                }
+
+        with patch.object(
+            vector_store,
+            "generate_embeddings",
+            return_value=[[0.1] * vector_store.EMBEDDING_DIMENSIONS]
+        ), patch.object(
+            vector_store,
+            "get_collection",
+            return_value=FakeCollection()
+        ):
+            results = vector_store.search_documents(
+                query="investigation evidence",
+                case_id="case-A"
+            )
+
+        self.assertEqual(results, [])
 
 
 if __name__ == "__main__":

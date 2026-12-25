@@ -1,5 +1,6 @@
-import hashlib
+﻿import hashlib
 import math
+from pathlib import Path
 
 import chromadb
 
@@ -19,10 +20,32 @@ MAX_DOCUMENT_ID_LENGTH = 256
 MAX_QUERY_LENGTH = 2000
 MAX_METADATA_STRING_LENGTH = 1024
 
+_client = None
+_collection = None
+_client_path = None
+
+
+def close_client() -> None:
+    """Close the cached Chroma client and release persistent storage handles."""
+    global _client, _collection, _client_path
+
+    client = _client
+
+    _client = None
+    _collection = None
+    _client_path = None
+
+    if client is not None:
+        client.close()
+
+
+def _get_storage_path() -> Path:
+    """Return the resolved Chroma storage directory."""
+    return Path(CHROMA_ROOT).expanduser().resolve()
+
 
 def _validate_case_id(case_id: str) -> str:
     """Validate and normalise an investigation identifier."""
-
     if not isinstance(case_id, str):
         raise ValueError("A valid case_id is required.")
 
@@ -39,7 +62,6 @@ def _validate_case_id(case_id: str) -> str:
 
 def _validate_document_id(document_id: str) -> str:
     """Validate and normalise a document identifier."""
-
     if not isinstance(document_id, str):
         raise ValueError("Document IDs must be strings.")
 
@@ -56,7 +78,6 @@ def _validate_document_id(document_id: str) -> str:
 
 def _generate_storage_id(case_id: str, document_id: str) -> str:
     """Generate a deterministic ChromaDB ID scoped to an investigation."""
-
     scoped_identifier = f"{case_id}\0{document_id}"
 
     return hashlib.sha256(
@@ -66,7 +87,6 @@ def _generate_storage_id(case_id: str, document_id: str) -> str:
 
 def _validate_metadata(metadata: dict) -> dict:
     """Validate metadata before it is stored in ChromaDB."""
-
     if not isinstance(metadata, dict):
         raise ValueError("Every document must have valid metadata.")
 
@@ -91,7 +111,6 @@ def _validate_metadata(metadata: dict) -> dict:
             )
 
     validated_metadata = dict(metadata)
-
     validated_metadata["case_id"] = _validate_case_id(
         metadata["case_id"]
     )
@@ -108,19 +127,15 @@ def _validate_metadata(metadata: dict) -> dict:
                 raise ValueError(
                     "Metadata string exceeds the permitted length."
                 )
-
         elif isinstance(value, bool):
             continue
-
         elif isinstance(value, int):
             continue
-
         elif isinstance(value, float):
             if not math.isfinite(value):
                 raise ValueError(
                     "Metadata numeric values must be finite."
                 )
-
         else:
             raise ValueError(
                 "Metadata values must be strings, integers, floats or booleans."
@@ -131,7 +146,6 @@ def _validate_metadata(metadata: dict) -> dict:
 
 def _validate_embeddings(embeddings: list, expected_count: int) -> None:
     """Validate embedding response shape and numeric values."""
-
     if not isinstance(embeddings, list):
         raise RuntimeError("Invalid embedding response.")
 
@@ -158,24 +172,33 @@ def _validate_embeddings(embeddings: list, expected_count: int) -> None:
 
 def get_collection():
     """Get or create the persistent DARKTRACE knowledge collection."""
+    global _client, _collection, _client_path
 
-    client = chromadb.PersistentClient(
-        path=str(CHROMA_ROOT)
-    )
+    storage_path = _get_storage_path()
 
-    return client.get_or_create_collection(
-        name=COLLECTION_NAME,
-        metadata={"hnsw:space": "cosine"}
-    )
+    if _client is not None and _client_path != storage_path:
+        close_client()
+
+    if _client is None:
+        storage_path.mkdir(parents=True, exist_ok=True)
+        _client = chromadb.PersistentClient(path=str(storage_path))
+        _client_path = storage_path
+
+    if _collection is None:
+        _collection = _client.get_or_create_collection(
+            name=COLLECTION_NAME,
+            metadata={"hnsw:space": "cosine"},
+        )
+
+    return _collection
 
 
 def add_documents(
     ids: list[str],
     documents: list[str],
-    metadatas: list[dict]
+    metadatas: list[dict],
 ):
     """Generate embeddings and store validated case-associated documents."""
-
     if not isinstance(ids, list) or not isinstance(documents, list):
         raise ValueError("IDs and documents must be lists.")
 
@@ -213,7 +236,7 @@ def add_documents(
         (metadata["case_id"], document_id)
         for document_id, metadata in zip(
             validated_ids,
-            validated_metadatas
+            validated_metadatas,
         )
     ]
 
@@ -225,7 +248,7 @@ def add_documents(
     # Preserve the original source ID in metadata.
     for document_id, metadata in zip(
         validated_ids,
-        validated_metadatas
+        validated_metadatas,
     ):
         existing_document_id = metadata.get("document_id")
 
@@ -244,7 +267,7 @@ def add_documents(
         _generate_storage_id(metadata["case_id"], document_id)
         for document_id, metadata in zip(
             validated_ids,
-            validated_metadatas
+            validated_metadatas,
         )
     ]
 
@@ -252,7 +275,7 @@ def add_documents(
 
     _validate_embeddings(
         embeddings,
-        expected_count=len(documents)
+        expected_count=len(documents),
     )
 
     collection = get_collection()
@@ -261,22 +284,21 @@ def add_documents(
         ids=storage_ids,
         documents=documents,
         metadatas=validated_metadatas,
-        embeddings=embeddings
+        embeddings=embeddings,
     )
 
     return {
         "stored": len(storage_ids),
-        "collection": COLLECTION_NAME
+        "collection": COLLECTION_NAME,
     }
 
 
 def search_documents(
     query: str,
     case_id: str,
-    top_k: int = 5
+    top_k: int = 5,
 ):
     """Retrieve relevant documents belonging to one investigation only."""
-
     if not isinstance(query, str):
         raise ValueError("Search query must be a string.")
 
@@ -294,37 +316,38 @@ def search_documents(
         raise ValueError("top_k must be an integer between 1 and 20.")
 
     collection = get_collection()
-
     total_documents = collection.count()
 
     if total_documents == 0:
         return []
 
-    query_embedding = generate_embeddings([query])[0]
-
-    _validate_embeddings(
-        [query_embedding],
-        expected_count=1
-    )
+    query_embeddings = generate_embeddings([query])
+    _validate_embeddings(query_embeddings, expected_count=1)
+    query_embedding = query_embeddings[0]
 
     results = collection.query(
         query_embeddings=[query_embedding],
         n_results=min(top_k, total_documents),
         where={"case_id": case_id},
-        include=["documents", "metadatas", "distances"]
+        include=["documents", "metadatas", "distances"],
     )
+
+    if not isinstance(results, dict):
+        return []
 
     documents = results.get("documents")
     metadatas = results.get("metadatas")
     distances = results.get("distances")
 
-    if not isinstance(documents, list) or not documents:
-        return []
-
-    if not isinstance(metadatas, list) or not metadatas:
-        return []
-
-    if not isinstance(distances, list) or not distances:
+    # A single query embedding must produce exactly one outer result batch.
+    if not (
+        isinstance(documents, list)
+        and isinstance(metadatas, list)
+        and isinstance(distances, list)
+        and len(documents) == 1
+        and len(metadatas) == 1
+        and len(distances) == 1
+    ):
         return []
 
     documents = documents[0]
@@ -348,7 +371,7 @@ def search_documents(
     for document, metadata, distance in zip(
         documents,
         metadatas,
-        distances
+        distances,
     ):
         # Fail closed on malformed results.
         if not isinstance(document, str) or not document.strip():
@@ -374,7 +397,7 @@ def search_documents(
         retrieved.append({
             "document": document,
             "metadata": metadata,
-            "distance": distance
+            "distance": distance,
         })
 
     return retrieved

@@ -1,4 +1,4 @@
-import tempfile
+﻿import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -27,6 +27,7 @@ class TestDocumentIdCollision(unittest.TestCase):
         self.embedding_patch.start()
 
     def tearDown(self):
+        vector_store.close_client()
         self.embedding_patch.stop()
         self.storage_patch.stop()
         self.temp_directory.cleanup()
