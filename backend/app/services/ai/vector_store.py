@@ -1,4 +1,4 @@
-
+import hashlib
 import math
 
 import chromadb
@@ -52,6 +52,16 @@ def _validate_document_id(document_id: str) -> str:
         raise ValueError("Document ID exceeds the permitted length.")
 
     return document_id
+
+
+def _generate_storage_id(case_id: str, document_id: str) -> str:
+    """Generate a deterministic ChromaDB ID scoped to an investigation."""
+
+    scoped_identifier = f"{case_id}\0{document_id}"
+
+    return hashlib.sha256(
+        scoped_identifier.encode("utf-8")
+    ).hexdigest()
 
 
 def _validate_metadata(metadata: dict) -> dict:
@@ -186,9 +196,6 @@ def add_documents(
         for document_id in ids
     ]
 
-    if len(validated_ids) != len(set(validated_ids)):
-        raise ValueError("Document IDs must be unique within a batch.")
-
     if not all(
         isinstance(document, str) and document.strip()
         for document in documents
@@ -198,6 +205,47 @@ def add_documents(
     validated_metadatas = [
         _validate_metadata(metadata)
         for metadata in metadatas
+    ]
+
+    # The same source ID is permitted across different cases,
+    # but not more than once within the same case in one batch.
+    scoped_identifiers = [
+        (metadata["case_id"], document_id)
+        for document_id, metadata in zip(
+            validated_ids,
+            validated_metadatas
+        )
+    ]
+
+    if len(scoped_identifiers) != len(set(scoped_identifiers)):
+        raise ValueError(
+            "Document IDs must be unique within each case in a batch."
+        )
+
+    # Preserve the original source ID in metadata.
+    for document_id, metadata in zip(
+        validated_ids,
+        validated_metadatas
+    ):
+        existing_document_id = metadata.get("document_id")
+
+        if (
+            existing_document_id is not None
+            and existing_document_id != document_id
+        ):
+            raise ValueError(
+                "Metadata document_id must match the supplied document ID."
+            )
+
+        metadata["document_id"] = document_id
+
+    # Generate deterministic internal IDs scoped to each case.
+    storage_ids = [
+        _generate_storage_id(metadata["case_id"], document_id)
+        for document_id, metadata in zip(
+            validated_ids,
+            validated_metadatas
+        )
     ]
 
     embeddings = generate_embeddings(documents)
@@ -210,14 +258,14 @@ def add_documents(
     collection = get_collection()
 
     collection.upsert(
-        ids=validated_ids,
+        ids=storage_ids,
         documents=documents,
         metadatas=validated_metadatas,
         embeddings=embeddings
     )
 
     return {
-        "stored": len(validated_ids),
+        "stored": len(storage_ids),
         "collection": COLLECTION_NAME
     }
 
