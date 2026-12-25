@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+﻿from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import inspect, text
@@ -9,6 +10,7 @@ from app.routes.yara import router as yara_router
 from app.routes.evidence import router as evidence_router
 from app.routes.macb import router as macb_router
 from app.routes.registry import router as registry_router
+from app.routes.android import router as android_router
 
 from app.core.config import (
     initialise_storage,
@@ -27,6 +29,10 @@ from app.models.macb import (  # noqa: F401
     MACBImport,
     MACBArtifact,
     MACBFinding,
+)
+from app.models.android import (  # noqa: F401
+    AndroidImport,
+    AndroidArtifact,
 )
 
 
@@ -58,6 +64,7 @@ app.include_router(magika_router)
 app.include_router(yara_router)
 app.include_router(macb_router)
 app.include_router(registry_router)
+app.include_router(android_router)
 
 
 @app.get("/")
