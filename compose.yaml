@@ -1,3 +1,4 @@
+
 services:
   backend:
     build: ./backend
@@ -9,6 +10,7 @@ services:
     volumes:
       - ./backend:/app
       - ./data:/app/data
+      - ./tools/RECmd:/opt/darktrace/tools/RECmd:ro
     restart: unless-stopped
 
   frontend:

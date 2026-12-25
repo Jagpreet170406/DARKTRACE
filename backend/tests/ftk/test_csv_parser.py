@@ -1,3 +1,4 @@
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,22 @@ class TestFTKCSVParser(unittest.TestCase):
             mode="w",
             encoding=encoding,
             newline="",
+            suffix=".csv",
+            delete=False,
+        )
+
+        temp_file.write(content)
+        temp_file.close()
+
+        self.addCleanup(Path(temp_file.name).unlink, missing_ok=True)
+
+        return Path(temp_file.name)
+
+    def create_binary_csv(self, content: bytes) -> Path:
+        """Create a temporary CSV file containing raw bytes."""
+
+        temp_file = tempfile.NamedTemporaryFile(
+            mode="wb",
             suffix=".csv",
             delete=False,
         )
@@ -126,6 +143,61 @@ class TestFTKCSVParser(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertIsNone(rows[0].sha1)
         self.assertIsNone(rows[0].file_names)
+
+    def test_duplicate_headers_are_rejected(self):
+        content = (
+            "MD5,md5,SHA1,FileNames\n"
+            "d41d8cd98f00b204e9800998ecf8427e,"
+            "d41d8cd98f00b204e9800998ecf8427e,"
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709,"
+            "example.txt\n"
+        )
+
+        file_path = self.create_csv(content)
+
+        with self.assertRaises(FTKCSVError):
+            list(parse_ftk_csv(file_path))
+
+    def test_malformed_csv_quoting_is_rejected(self):
+        content = (
+            "MD5,SHA1,FileNames\n"
+            'd41d8cd98f00b204e9800998ecf8427e,'
+            'da39a3ee5e6b4b0d3255bfef95601890afd80709,'
+            '"unterminated filename\n'
+        )
+
+        file_path = self.create_csv(content)
+
+        with self.assertRaises(FTKCSVError):
+            list(parse_ftk_csv(file_path))
+
+    def test_invalid_utf8_is_rejected(self):
+        content = (
+            b"MD5,SHA1,FileNames\n"
+            b"d41d8cd98f00b204e9800998ecf8427e,"
+            b"da39a3ee5e6b4b0d3255bfef95601890afd80709,"
+            b"invalid-\xff-filename.txt\n"
+        )
+
+        file_path = self.create_binary_csv(content)
+
+        with self.assertRaises(FTKCSVError):
+            list(parse_ftk_csv(file_path))
+
+    def test_oversized_csv_field_is_rejected(self):
+        oversized_value = "A" * (csv.field_size_limit() + 1)
+
+        content = (
+            "MD5,SHA1,FileNames\n"
+            "d41d8cd98f00b204e9800998ecf8427e,"
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709,"
+            f"{oversized_value}\n"
+        )
+
+        file_path = self.create_csv(content)
+
+        with self.assertRaises(FTKCSVError):
+            list(parse_ftk_csv(file_path))
 
 
 if __name__ == "__main__":
