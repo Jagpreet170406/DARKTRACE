@@ -46,23 +46,36 @@ def generate_embeddings(texts: list[str]) -> list[list[float]]:
             timeout=120.0
         )
         response.raise_for_status()
-        embeddings = response.json()["embeddings"]
+        payload = response.json()
 
-    except (httpx.HTTPError, KeyError, ValueError) as exc:
-        raise RuntimeError("Local embedding generation failed.") from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise RuntimeError(
+            "Local embedding generation failed."
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise RuntimeError("Invalid embedding response format.")
+
+    embeddings = payload.get("embeddings")
 
     if not isinstance(embeddings, list) or len(embeddings) != len(texts):
         raise RuntimeError("Invalid embedding response count.")
 
     for vector in embeddings:
-        if not isinstance(vector, list) or len(vector) != EMBEDDING_DIMENSIONS:
+        if (
+            not isinstance(vector, list)
+            or len(vector) != EMBEDDING_DIMENSIONS
+        ):
             raise RuntimeError("Unexpected embedding dimensions.")
 
-        if any(
-            not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            for value in vector
-        ):
-            raise RuntimeError("Embedding contains invalid numeric values.")
+        for value in vector:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ):
+                raise RuntimeError(
+                    "Embedding contains invalid numeric values."
+                )
 
     return embeddings
