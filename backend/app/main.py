@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 ﻿from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -8,6 +9,7 @@ from app.routes.magika import router as magika_router
 from app.routes.yara import router as yara_router
 from app.routes.evidence import router as evidence_router
 from app.routes.macb import router as macb_router
+from app.routes.registry import router as registry_router
 from app.routes.android import router as android_router
 
 from app.core.config import (
@@ -19,8 +21,10 @@ from app.core.config import (
 from app.core.database import Base, engine
 from app.core.triage_migration import migrate_artifact_triage_metadata
 
-from app.models.evidence import Evidence
+# Import all models before create_all so SQLAlchemy registers their tables.
+from app.models.evidence import Evidence  # noqa: F401
 from app.models.artifact import Artifact  # noqa: F401
+from app.models.registry_artifact import RegistryArtifact  # noqa: F401
 from app.models.macb import (  # noqa: F401
     MACBImport,
     MACBArtifact,
@@ -34,13 +38,13 @@ from app.models.android import (  # noqa: F401
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialise persistent storage directories
+    # Initialise persistent storage directories.
     initialise_storage()
 
-    # Create database tables if they do not exist
+    # Create database tables if they do not exist.
     Base.metadata.create_all(bind=engine)
 
-    # Add and backfill cached FTK triage metadata
+    # Add and backfill cached FTK triage metadata.
     migrate_artifact_triage_metadata(engine)
 
     yield
@@ -53,12 +57,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Register API routers
+# Register API routers.
 app.include_router(evidence_router)
 app.include_router(ftk_router)
 app.include_router(magika_router)
 app.include_router(yara_router)
 app.include_router(macb_router)
+app.include_router(registry_router)
 app.include_router(android_router)
 
 
@@ -108,7 +113,7 @@ def database_status():
 
     inspector = inspect(engine)
 
-    # Test database connection
+    # Test database connection.
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
 
