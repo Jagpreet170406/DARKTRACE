@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from sqlalchemy import Column, DateTime, Integer, String, Text, func
@@ -29,15 +28,18 @@ class Evidence(Base):
         nullable=False,
     )
 
-    # Related FTK artifacts
     artifacts = relationship(
         "Artifact",
         back_populates="evidence",
     )
 
-    # Related Windows Registry artifacts
     registry_artifacts = relationship(
         "RegistryArtifact",
         back_populates="evidence",
         cascade="all, delete-orphan",
+    )
+
+    macb_imports = relationship(
+        "MACBImport",
+        back_populates="evidence",
     )

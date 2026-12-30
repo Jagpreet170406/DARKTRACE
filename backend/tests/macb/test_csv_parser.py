@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.services.macb.csv_parser import (
     MACBCSVError,
+    MAX_SQLITE_INTEGER,
     parse_autopsy_macb_csv,
 )
 
@@ -25,6 +26,9 @@ VALID_ROW = (
     "1024,Allocated,Allocated,Known,"
     ",,text/plain,txt,/volume/example.txt\n"
 )
+
+VALID_MD5 = "a" * 32
+VALID_SHA256 = "b" * 64
 
 
 class TestAutopsyMACBCSVParser(unittest.TestCase):
@@ -196,6 +200,96 @@ class TestAutopsyMACBCSVParser(unittest.TestCase):
         self.assertIsNone(row.md5)
         self.assertIsNone(row.sha256)
 
+    def test_valid_hashes_are_preserved(self):
+        row_data = VALID_ROW.replace(
+            ",Known,, ,text/plain",
+            f",Known,{VALID_MD5},{VALID_SHA256},text/plain",
+        )
+
+        # Construct the row explicitly to avoid relying on spacing.
+        row_data = (
+            "example.txt,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            f"1024,Allocated,Allocated,Known,{VALID_MD5},"
+            f"{VALID_SHA256},text/plain,txt,/volume/example.txt\n"
+        )
+
+        row = list(
+            parse_autopsy_macb_csv(
+                self.create_csv(HEADER + row_data)
+            )
+        )[0]
+
+        self.assertEqual(row.md5, VALID_MD5)
+        self.assertEqual(row.sha256, VALID_SHA256)
+
+    def test_uppercase_hashes_are_accepted_without_normalisation(self):
+        md5 = "A" * 32
+        sha256 = "B" * 64
+
+        row_data = (
+            "example.txt,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            f"1024,Allocated,Allocated,Known,{md5},"
+            f"{sha256},text/plain,txt,/volume/example.txt\n"
+        )
+
+        row = list(
+            parse_autopsy_macb_csv(
+                self.create_csv(HEADER + row_data)
+            )
+        )[0]
+
+        self.assertEqual(row.md5, md5)
+        self.assertEqual(row.sha256, sha256)
+
+    def test_invalid_md5_length_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            ",Known,,,text/plain",
+            ",Known,abc,,text/plain",
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_invalid_sha256_length_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            ",Known,,,text/plain",
+            f",Known,{VALID_MD5},abc,text/plain",
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_non_hexadecimal_hash_is_rejected(self):
+        invalid_md5 = "g" * 32
+
+        invalid_row = VALID_ROW.replace(
+            ",Known,,,text/plain",
+            f",Known,{invalid_md5},,text/plain",
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
     def test_allocated_and_unallocated_flags_are_preserved(self):
         allocated = list(
             parse_autopsy_macb_csv(
@@ -252,6 +346,19 @@ class TestAutopsyMACBCSVParser(unittest.TestCase):
         with self.assertRaises(MACBCSVError):
             list(parse_autopsy_macb_csv(path))
 
+    def test_sqlite_integer_overflow_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            ",1024,",
+            f",{MAX_SQLITE_INTEGER + 1},",
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
     def test_extra_csv_fields_are_rejected(self):
         invalid_row = VALID_ROW.rstrip("\n") + ",unexpected\n"
 
@@ -259,6 +366,127 @@ class TestAutopsyMACBCSVParser(unittest.TestCase):
 
         with self.assertRaises(MACBCSVError):
             list(parse_autopsy_macb_csv(path))
+
+    def test_oversized_name_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            "example.txt",
+            "x" * 1025,
+            1,
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_oversized_location_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            "/volume/example.txt",
+            "/" + ("x" * 32768),
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_oversized_flags_are_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            "Allocated,Allocated",
+            ("x" * 101) + ",Allocated",
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_oversized_known_metadata_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            ",Known,",
+            "," + ("x" * 256) + ",",
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_oversized_mime_type_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            "text/plain",
+            "x" * 256,
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_oversized_extension_is_rejected(self):
+        invalid_row = VALID_ROW.replace(
+            ",txt,",
+            "," + ("x" * 256) + ",",
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
+
+    def test_multiline_quoted_location_is_preserved(self):
+        row_data = (
+            '"example.txt",'
+            '"2015-03-25 11:08:36 UTC",'
+            '"2015-03-25 11:08:36 UTC",'
+            '"2015-03-25 11:08:36 UTC",'
+            '"2015-03-25 11:08:36 UTC",'
+            '1024,Allocated,Allocated,Known,,,text/plain,txt,'
+            '"/volume/folder\nexample.txt"\n'
+        )
+
+        rows = list(
+            parse_autopsy_macb_csv(
+                self.create_csv(HEADER + row_data + VALID_ROW)
+            )
+        )
+
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(
+            rows[0].location,
+            "/volume/folder\nexample.txt",
+        )
+        self.assertEqual(rows[0].row_number, 2)
+        self.assertEqual(rows[1].row_number, 3)
+
+    def test_malformed_csv_quoting_is_rejected(self):
+        invalid_row = (
+            '"example.txt,'
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            "2015-03-25 11:08:36 UTC,"
+            "1024,Allocated,Allocated,Known,,,,,/volume/example.txt\n"
+        )
+
+        with self.assertRaises(MACBCSVError):
+            list(
+                parse_autopsy_macb_csv(
+                    self.create_csv(HEADER + invalid_row)
+                )
+            )
 
 
 if __name__ == "__main__":

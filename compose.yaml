@@ -1,5 +1,4 @@
-
-services:
+﻿services:
   backend:
     build: ./backend
     container_name: darktrace-backend
@@ -7,6 +6,10 @@ services:
       - "127.0.0.1:8000:8000"
     env_file:
       - .env
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      DARKTRACE_LLM_MODEL: qwen3:4b-instruct-2507-q4_K_M
+      DARKTRACE_EMBEDDING_MODEL: qwen3-embedding:0.6b
     volumes:
       - ./backend:/app
       - ./data:/app/data

@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+﻿from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import inspect, text
@@ -10,6 +10,8 @@ from app.routes.evidence import router as evidence_router
 from app.routes.macb import router as macb_router
 from app.routes.registry import router as registry_router
 from app.routes.android import router as android_router
+from app.routes.investigations import router as investigations_router
+from app.routes.ai import router as ai_router
 
 from app.core.config import (
     initialise_storage,
@@ -19,6 +21,11 @@ from app.core.config import (
 )
 from app.core.database import Base, engine
 from app.core.triage_migration import migrate_artifact_triage_metadata
+from app.core.investigation_migration import (
+    migrate_investigation_index_status,
+)
+from app.core.macb_migration import migrate_macb_evidence_link
+from app.services.ai.vector_store import close_client
 
 # Import all models before create_all so SQLAlchemy registers their tables.
 from app.models.evidence import Evidence  # noqa: F401
@@ -33,20 +40,24 @@ from app.models.android import (  # noqa: F401
     AndroidImport,
     AndroidArtifact,
 )
+from app.models.investigation import Investigation  # noqa: F401
+from app.models.investigation_evidence import InvestigationEvidence  # noqa: F401
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialise persistent storage directories.
     initialise_storage()
 
-    # Create database tables if they do not exist.
     Base.metadata.create_all(bind=engine)
 
-    # Add and backfill cached FTK triage metadata.
     migrate_artifact_triage_metadata(engine)
+    migrate_investigation_index_status(engine)
+    migrate_macb_evidence_link(engine)
 
-    yield
+    try:
+        yield
+    finally:
+        close_client()
 
 
 app = FastAPI(
@@ -64,6 +75,8 @@ app.include_router(yara_router)
 app.include_router(macb_router)
 app.include_router(registry_router)
 app.include_router(android_router)
+app.include_router(investigations_router)
+app.include_router(ai_router)
 
 
 @app.get("/")
@@ -112,7 +125,6 @@ def database_status():
 
     inspector = inspect(engine)
 
-    # Test database connection.
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
 

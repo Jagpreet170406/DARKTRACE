@@ -1,3 +1,4 @@
+
 import hashlib
 import json
 import uuid
@@ -189,6 +190,7 @@ def import_macb_csv(
 
     file_hash = hashlib.sha256()
     total_bytes = 0
+    import_committed = False
 
     try:
         # Save the original CSV and calculate its SHA-256.
@@ -216,24 +218,29 @@ def import_macb_csv(
                 detail="The uploaded CSV is empty.",
             )
 
-        # Parse the complete file before inserting any database records.
-        rows = list(parse_autopsy_macb_csv(stored_path))
+        # First pass: validate the complete CSV without retaining rows.
+        record_count = sum(
+            1 for _ in parse_autopsy_macb_csv(stored_path)
+        )
 
-        if not rows:
+        if record_count == 0:
             raise HTTPException(
                 status_code=422,
                 detail="The CSV contains no artifact records.",
             )
 
+        # Second pass: stream records into the atomic database import.
         macb_import = create_macb_import(
             db=db,
             source_filename=original_filename,
             stored_filename=stored_filename,
+            stored_path=str(stored_path.resolve()),
             source_sha256=file_hash.hexdigest(),
-            rows=rows,
+            rows=parse_autopsy_macb_csv(stored_path),
             divergence_threshold_seconds=divergence_threshold_seconds,
             consistency_tolerance_seconds=consistency_tolerance_seconds,
         )
+        import_committed = True
 
         result = _serialize_import(macb_import)
 
@@ -248,7 +255,8 @@ def import_macb_csv(
         return result
 
     except MACBCSVError as error:
-        stored_path.unlink(missing_ok=True)
+        if not import_committed:
+            stored_path.unlink(missing_ok=True)
 
         raise HTTPException(
             status_code=422,
@@ -256,11 +264,13 @@ def import_macb_csv(
         ) from error
 
     except HTTPException:
-        stored_path.unlink(missing_ok=True)
+        if not import_committed:
+            stored_path.unlink(missing_ok=True)
         raise
 
     except Exception:
-        stored_path.unlink(missing_ok=True)
+        if not import_committed:
+            stored_path.unlink(missing_ok=True)
 
         raise HTTPException(
             status_code=500,

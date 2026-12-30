@@ -1,5 +1,4 @@
-
-import sys
+﻿import sys
 from pathlib import Path
 
 import pytest
@@ -10,7 +9,11 @@ from sqlalchemy.pool import StaticPool
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.database import Base
+from app.models.evidence import Evidence
+from app.models.investigation import Investigation
+from app.models.investigation_evidence import InvestigationEvidence
 from app.models.macb import MACBArtifact, MACBFinding, MACBImport
+from app.services.macb import importer as importer_service
 from app.services.macb.csv_parser import parse_autopsy_macb_csv
 from app.services.macb.importer import create_macb_import
 
@@ -69,13 +72,24 @@ def create_test_csv(tmp_path, filename="autopsy_macb.csv"):
     return csv_file
 
 
-def import_test_csv(db_session, csv_file, stored_filename="stored.csv"):
+def import_test_csv(
+    db_session,
+    csv_file,
+    stored_filename="stored.csv",
+    stored_path=None,
+):
     rows = list(parse_autopsy_macb_csv(csv_file))
+
+    if stored_path is None:
+        stored_path = str(
+            (csv_file.parent / stored_filename).resolve()
+        )
 
     return create_macb_import(
         db=db_session,
         source_filename=csv_file.name,
         stored_filename=stored_filename,
+        stored_path=stored_path,
         source_sha256="a" * 64,
         rows=rows,
     )
@@ -109,6 +123,61 @@ def test_import_valid_macb_csv(db_session, tmp_path):
 
     assert artifacts[1].flags_dir == "Unallocated"
     assert artifacts[1].flags_meta == "Unallocated"
+
+
+def test_import_creates_and_links_evidence_record(
+    db_session,
+    tmp_path,
+):
+    csv_file = create_test_csv(tmp_path)
+    expected_path = str(
+        (tmp_path / "stored.csv").resolve()
+    )
+
+    result = import_test_csv(
+        db_session,
+        csv_file,
+        stored_filename="stored.csv",
+        stored_path=expected_path,
+    )
+
+    evidence = (
+        db_session.query(Evidence)
+        .filter(Evidence.id == result.evidence_id)
+        .one()
+    )
+
+    assert result.evidence_id is not None
+    assert result.evidence is evidence
+
+    assert evidence.evidence_name == csv_file.name
+    assert evidence.source_tool == "Autopsy"
+    assert evidence.file_name == "stored.csv"
+    assert evidence.file_path == expected_path
+    assert evidence.file_hash == "a" * 64
+    assert evidence.evidence_type == "MACB CSV"
+    assert evidence.description == (
+        "Autopsy MACB timeline CSV import."
+    )
+
+
+def test_new_evidence_is_not_automatically_assigned_to_investigation(
+    db_session,
+    tmp_path,
+):
+    csv_file = create_test_csv(tmp_path)
+
+    result = import_test_csv(db_session, csv_file)
+
+    assignment_count = (
+        db_session.query(InvestigationEvidence)
+        .filter(
+            InvestigationEvidence.evidence_id == result.evidence_id
+        )
+        .count()
+    )
+
+    assert assignment_count == 0
 
 
 def test_import_preserves_utc_timestamp_values(db_session, tmp_path):
@@ -200,6 +269,7 @@ def test_separate_imports_remain_isolated(db_session, tmp_path):
     )
 
     assert first.id != second.id
+    assert first.evidence_id != second.evidence_id
 
     first_artifacts = (
         db_session.query(MACBArtifact)
@@ -216,6 +286,21 @@ def test_separate_imports_remain_isolated(db_session, tmp_path):
     assert first_artifacts == 2
     assert second_artifacts == 2
     assert db_session.query(MACBImport).count() == 2
+    assert db_session.query(Evidence).count() == 2
+
+    first_evidence = (
+        db_session.query(Evidence)
+        .filter(Evidence.id == first.evidence_id)
+        .one()
+    )
+    second_evidence = (
+        db_session.query(Evidence)
+        .filter(Evidence.id == second.evidence_id)
+        .one()
+    )
+
+    assert first_evidence.file_name == "first_stored.csv"
+    assert second_evidence.file_name == "second_stored.csv"
 
 
 def test_invalid_sha256_is_rejected_without_database_changes(
@@ -230,12 +315,15 @@ def test_invalid_sha256_is_rejected_without_database_changes(
             db=db_session,
             source_filename=csv_file.name,
             stored_filename="stored.csv",
+            stored_path=str((tmp_path / "stored.csv").resolve()),
             source_sha256="invalid",
             rows=rows,
         )
 
+    assert db_session.query(Evidence).count() == 0
     assert db_session.query(MACBImport).count() == 0
     assert db_session.query(MACBArtifact).count() == 0
+    assert db_session.query(MACBFinding).count() == 0
 
 
 def test_database_failure_rolls_back_entire_import(
@@ -256,6 +344,35 @@ def test_database_failure_rolls_back_entire_import(
     ):
         import_test_csv(db_session, csv_file)
 
+    assert db_session.query(Evidence).count() == 0
+    assert db_session.query(MACBImport).count() == 0
+    assert db_session.query(MACBArtifact).count() == 0
+    assert db_session.query(MACBFinding).count() == 0
+
+
+def test_analysis_failure_rolls_back_evidence_and_import(
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    csv_file = create_test_csv(tmp_path)
+
+    def fail_analysis(*args, **kwargs):
+        raise RuntimeError("Simulated MACB analysis failure")
+
+    monkeypatch.setattr(
+        importer_service,
+        "analyze_macb_row",
+        fail_analysis,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Simulated MACB analysis failure",
+    ):
+        import_test_csv(db_session, csv_file)
+
+    assert db_session.query(Evidence).count() == 0
     assert db_session.query(MACBImport).count() == 0
     assert db_session.query(MACBArtifact).count() == 0
     assert db_session.query(MACBFinding).count() == 0

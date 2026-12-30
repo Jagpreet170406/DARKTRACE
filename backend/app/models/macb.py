@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from sqlalchemy import (
@@ -28,6 +27,13 @@ class MACBImport(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
+    evidence_id = Column(
+        Integer,
+        ForeignKey("evidence.id"),
+        nullable=True,
+        index=True,
+    )
+
     source_filename = Column(String(255), nullable=False)
     stored_filename = Column(String(255), nullable=False)
     source_tool = Column(String(50), nullable=False, default="Autopsy")
@@ -42,6 +48,11 @@ class MACBImport(Base):
 
     record_count = Column(Integer, nullable=False, default=0)
     finding_count = Column(Integer, nullable=False, default=0)
+
+    evidence = relationship(
+        "Evidence",
+        back_populates="macb_imports",
+    )
 
     artifacts = relationship(
         "MACBArtifact",
@@ -81,14 +92,11 @@ class MACBArtifact(Base):
     name = Column(String(1024), nullable=False)
     location = Column(Text, nullable=True)
 
-    # Preserve original source timestamp strings.
     modified_time_raw = Column(String(64), nullable=False, default="")
     change_time_raw = Column(String(64), nullable=False, default="")
     access_time_raw = Column(String(64), nullable=False, default="")
     created_time_raw = Column(String(64), nullable=False, default="")
 
-    # Parsed timestamps are stored as UTC.
-    # SQLite does not reliably preserve timezone information.
     modified_time = Column(DateTime, nullable=True)
     change_time = Column(DateTime, nullable=True)
     access_time = Column(DateTime, nullable=True)
@@ -144,9 +152,7 @@ class MACBFinding(Base):
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=False)
 
-    # JSON-encoded list of affected timestamp fields.
     affected_fields = Column(Text, nullable=False, default="[]")
-
     time_difference_seconds = Column(Float, nullable=True)
 
     artifact = relationship(
