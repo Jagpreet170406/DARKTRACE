@@ -183,9 +183,9 @@ export default function App() {
               <h3>Import Autopsy Android CSV</h3>
               <p className="sub">Import an exported CSV into an existing evidence record.</p>
 
-              <form id="androidform">
+              <form id="androidform" autoComplete="off">
                 <div className="filters">
-                  <select id="android-evidence" required>
+                  <select id="android-evidence" required autoComplete="off">
                     <option value="">Loading evidence records...</option>
                   </select>
                   <input id="androidcsv" type="file" accept=".csv,text/csv" required />
@@ -224,14 +224,19 @@ export default function App() {
                 <div id="aalerts">
                   <p className="sub">Select evidence to load imports.</p>
                 </div>
+                <p className="sub" id="android-import-pagination"></p>
                 <h4>Record handling</h4>
                 <p className="sub">
                   Original CSV field names and values are preserved. Records remain
                   unclassified until a supported analysis feature is implemented.
                 </p>
                 <button className="btn" id="sendaia">
-                  Send Android context to AI
+                  Android AI handoff (Grant integration pending)
                 </button>
+                <p className="sub">
+                  Demo placeholder only: this opens the AI tab with a sample
+                  question. Android evidence is not yet sent to RAG.
+                </p>
               </div>
             </div>
           </section>
