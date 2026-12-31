@@ -151,41 +151,87 @@ export default function App() {
               <div>
                 <small>AND-01 · Android artifact parser</small>
                 <h1>Android Autopsy</h1>
-                <p>Review installed apps, messages, downloads and permission use from an Android logical extraction.</p>
+                <p>Review original Android artifact records exported from Autopsy.</p>
               </div>
               <span className="pill">● Local environment</span>
             </div>
 
             <div className="stats">
-              <div className="card"><span>Apps</span><strong>64</strong><em>Parsed from android_extract.tar</em></div>
-              <div className="card"><span>Messages</span><strong>312</strong><em>SMS and app messages</em></div>
-              <div className="card"><span>Flagged artifacts</span><strong>03</strong><em>Review before reporting</em></div>
-              <div className="card"><span>Permissions</span><strong>27</strong><em>Sensitive grants found</em></div>
+              <div className="card">
+                <span>Evidence</span>
+                <strong id="astat-evidence">—</strong>
+                <em>Selected evidence record</em>
+              </div>
+              <div className="card">
+                <span>Imports</span>
+                <strong id="astat-imports">—</strong>
+                <em>Android CSV imports</em>
+              </div>
+              <div className="card">
+                <span>Records</span>
+                <strong id="astat-records">—</strong>
+                <em>Records in selected import</em>
+              </div>
+              <div className="card">
+                <span>SHA-256</span>
+                <strong id="astat-hash">—</strong>
+                <em>Uploaded CSV integrity hash</em>
+              </div>
+            </div>
+
+            <div className="card">
+              <h3>Import Autopsy Android CSV</h3>
+              <p className="sub">Import an exported CSV into an existing evidence record.</p>
+
+              <form id="androidform">
+                <div className="filters">
+                  <select id="android-evidence" required>
+                    <option value="">Loading evidence records...</option>
+                  </select>
+                  <input id="androidcsv" type="file" accept=".csv,text/csv" required />
+                  <button className="btn" type="submit" id="android-import-btn">
+                    Import CSV
+                  </button>
+                </div>
+                <p className="sub" id="android-status" role="status">
+                  Select an evidence record and an Autopsy CSV export.
+                </p>
+              </form>
             </div>
 
             <div className="grid2 wide">
               <div className="card">
                 <h3>Parsed Android artifacts</h3>
-                <p className="sub">Source: android_extract.tar · SHA-256 verified</p>
+                <p className="sub" id="android-source">
+                  Select evidence to view its Android imports.
+                </p>
                 <div className="filters">
-                  <input id="asearch" placeholder="Search app, artifact or detail…" />
+                  <input id="asearch" placeholder="Search original CSV fields…" />
                   <select id="afilter">
-                    <option value="">All flags</option>
-                    <option>Suspicious</option>
-                    <option>Review</option>
-                    <option>Normal</option>
+                    <option value="">All artifact types</option>
+                    <option value="unclassified">Unclassified</option>
                   </select>
                 </div>
-                <div className="tw"><table id="atable"></table></div>
+                <div className="tw">
+                  <table id="atable"></table>
+                </div>
+                <p className="sub" id="android-pagination"></p>
               </div>
 
               <div className="card">
-                <h3>Automated alerts</h3>
-                <p className="sub">Rules-based deterministic detection</p>
-                <div id="aalerts"></div>
-                <h4>Detection rule</h4>
-                <p className="sub">App sideloaded from an unknown source that requests SMS or contacts permissions.</p>
-                <button className="btn" id="sendaia">Send Android context to AI</button>
+                <h3>Android imports</h3>
+                <p className="sub">Imports belonging to the selected evidence record.</p>
+                <div id="aalerts">
+                  <p className="sub">Select evidence to load imports.</p>
+                </div>
+                <h4>Record handling</h4>
+                <p className="sub">
+                  Original CSV field names and values are preserved. Records remain
+                  unclassified until a supported analysis feature is implemented.
+                </p>
+                <button className="btn" id="sendaia">
+                  Send Android context to AI
+                </button>
               </div>
             </div>
           </section>
