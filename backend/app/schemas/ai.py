@@ -10,6 +10,7 @@ AIStatus = Literal[
     "generation_error",
     "invalid_response_format",
     "citation_validation_failed",
+    "evidence_assignment_validation_failed",
 ]
 
 

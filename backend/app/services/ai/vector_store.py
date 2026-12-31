@@ -110,6 +110,12 @@ def _validate_metadata(metadata: dict) -> dict:
                 f"Metadata field '{field}' exceeds the permitted length."
             )
 
+    evidence_id = metadata.get("evidence_id")
+    if type(evidence_id) is not int or evidence_id <= 0:
+        raise ValueError(
+            "Metadata field 'evidence_id' is required and must be a positive integer."
+        )
+
     validated_metadata = dict(metadata)
     validated_metadata["case_id"] = _validate_case_id(
         metadata["case_id"]
@@ -292,6 +298,21 @@ def add_documents(
         "collection": COLLECTION_NAME,
     }
 
+
+def delete_evidence_documents(case_id: str, evidence_id: int) -> None:
+    """Delete vectors belonging to one evidence item in one investigation."""
+    case_id = _validate_case_id(case_id)
+
+    if type(evidence_id) is not int or evidence_id <= 0:
+        raise ValueError("A valid evidence ID is required.")
+
+    collection = get_collection()
+    collection.delete(
+        where={"$and": [
+            {"case_id": case_id},
+            {"evidence_id": evidence_id},
+        ]}
+    )
 
 def search_documents(
     query: str,

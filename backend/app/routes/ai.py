@@ -16,6 +16,7 @@ from app.schemas.ai import (
     EvidenceIndexResponse,
 )
 from app.services.ai.indexing import index_evidence_documents
+from app.services.ai.vector_store import delete_evidence_documents
 from app.services.ai.ollama_client import (
     EMBEDDING_MODEL,
     LLM_MODEL,
@@ -243,6 +244,18 @@ def index_investigation_evidence(
 
         db.rollback()
 
+        try:
+            delete_evidence_documents(
+                investigation_id,
+                evidence_id,
+            )
+        except Exception:
+            logger.exception(
+                "Vector cleanup failed for evidence %s in investigation %s.",
+                evidence_id,
+                investigation_id,
+            )
+
         safe_error = (
             "Evidence indexing failed. Check local AI service "
             "availability and backend logs."
@@ -300,17 +313,21 @@ def ask_investigation_question(
             detail="Investigation not found.",
         )
 
-    indexed_count = (
-        db.query(InvestigationEvidence)
+    indexed_assignments = (
+        db.query(InvestigationEvidence.evidence_id)
         .filter(
             InvestigationEvidence.investigation_id == investigation_id,
             InvestigationEvidence.index_status == "indexed",
             InvestigationEvidence.document_count > 0,
         )
-        .count()
+        .all()
     )
 
-    if indexed_count == 0:
+    indexed_evidence_ids = {
+        row[0] for row in indexed_assignments
+    }
+
+    if not indexed_evidence_ids:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This investigation has no successfully indexed evidence.",
@@ -319,6 +336,8 @@ def ask_investigation_question(
     return ask_question(
         question=data.question,
         case_id=investigation_id,
+        indexed_evidence_ids=indexed_evidence_ids,
         top_k=data.top_k,
     )
+
 

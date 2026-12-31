@@ -40,13 +40,15 @@ class TestVectorStoreCaseIsolation(unittest.TestCase):
                     "case_id": "case-A",
                     "reference_id": "REF-A",
                     "source": "FTK",
-                    "artifact_type": "file"
+                    "artifact_type": "file",
+                    "evidence_id": 1
                 },
                 {
                     "case_id": "case-B",
                     "reference_id": "REF-B",
                     "source": "Autopsy",
-                    "artifact_type": "registry"
+                    "artifact_type": "registry",
+                    "evidence_id": 1
                 }
             ]
         )
@@ -70,7 +72,8 @@ class TestVectorStoreCaseIsolation(unittest.TestCase):
             "case_id": case_id,
             "reference_id": "REF-TEST",
             "source": "FTK",
-            "artifact_type": "file"
+            "artifact_type": "file",
+            "evidence_id": 1
         }
 
     @staticmethod
@@ -289,6 +292,45 @@ class TestVectorStoreCaseIsolation(unittest.TestCase):
                 documents=["Evidence."],
                 metadatas=[metadata]
             )
+
+    def test_missing_evidence_id_is_rejected(self):
+        metadata = self.valid_metadata()
+        metadata.pop("evidence_id")
+
+        with self.assertRaisesRegex(ValueError, "evidence_id"):
+            self.add_documents(
+                ids=["doc-no-evidence-id"],
+                documents=["Evidence without an evidence assignment."],
+                metadatas=[metadata]
+            )
+
+    def test_invalid_evidence_id_types_are_rejected(self):
+        invalid_values = (True, False, "1", 1.0, None)
+
+        for index, evidence_id in enumerate(invalid_values):
+            with self.subTest(evidence_id=evidence_id):
+                metadata = self.valid_metadata()
+                metadata["evidence_id"] = evidence_id
+
+                with self.assertRaisesRegex(ValueError, "evidence_id"):
+                    self.add_documents(
+                        ids=[f"doc-invalid-evidence-id-{index}"],
+                        documents=["Evidence with invalid assignment metadata."],
+                        metadatas=[metadata]
+                    )
+
+    def test_non_positive_evidence_ids_are_rejected(self):
+        for evidence_id in (0, -1):
+            with self.subTest(evidence_id=evidence_id):
+                metadata = self.valid_metadata()
+                metadata["evidence_id"] = evidence_id
+
+                with self.assertRaisesRegex(ValueError, "evidence_id"):
+                    self.add_documents(
+                        ids=[f"doc-evidence-id-{evidence_id}"],
+                        documents=["Evidence with a non-positive assignment ID."],
+                        metadatas=[metadata]
+                    )
 
     def test_empty_metadata_value_is_rejected(self):
         metadata = self.valid_metadata()
@@ -554,6 +596,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
             "document": document,
             "metadata": {
                 "case_id": case_id,
+                "evidence_id": 1,
                 "reference_id": reference_id,
                 "source": "FTK",
                 "artifact_type": "registry"
@@ -598,6 +641,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
             ) as mock_llm
         ):
             output = rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question=question,
                 case_id=case_id,
                 top_k=top_k
@@ -624,12 +668,14 @@ class TestRAGCaseIsolation(unittest.TestCase):
     def test_missing_case_id_is_rejected(self):
         with self.assertRaises(TypeError):
             rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question="What happened?"
             )
 
     def test_blank_case_id_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "case_id"):
             rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question="What happened?",
                 case_id="   "
             )
@@ -637,6 +683,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
     def test_overlong_case_id_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "case_id"):
             rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question="What happened?",
                 case_id="A" * (
                     rag_service.MAX_CASE_ID_LENGTH + 1
@@ -646,6 +693,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
     def test_blank_question_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Question"):
             rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question="   ",
                 case_id="case-A"
             )
@@ -653,6 +701,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
     def test_non_string_question_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Question"):
             rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question=123,
                 case_id="case-A"
             )
@@ -660,6 +709,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
     def test_overlong_question_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "permitted size"):
             rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question="A" * (
                     rag_service.MAX_QUESTION_LENGTH + 1
                 ),
@@ -673,6 +723,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
         ) as mock_search:
             with self.assertRaisesRegex(ValueError, "top_k"):
                 rag_service.ask_question(
+                indexed_evidence_ids={1},
                     question="Explain the finding.",
                     case_id="case-A",
                     top_k=True
@@ -687,6 +738,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
         ) as mock_search:
             with self.assertRaisesRegex(ValueError, "top_k"):
                 rag_service.ask_question(
+                indexed_evidence_ids={1},
                     question="Explain the finding.",
                     case_id="case-A",
                     top_k=2.5
@@ -703,6 +755,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
                 ) as mock_search:
                     with self.assertRaisesRegex(ValueError, "top_k"):
                         rag_service.ask_question(
+                indexed_evidence_ids={1},
                             question="Explain the finding.",
                             case_id="case-A",
                             top_k=invalid_value
@@ -743,6 +796,58 @@ class TestRAGCaseIsolation(unittest.TestCase):
         self.assertEqual(
             result["status"],
             "invalid_source_metadata"
+        )
+        mock_llm.assert_not_called()
+
+    def test_missing_evidence_id_is_rejected(self):
+        malformed = self.valid_result()
+        malformed["metadata"].pop("evidence_id")
+
+        result, mock_llm = self.run_rag_with_result([malformed])
+
+        self.assertEqual(
+            result["status"],
+            "evidence_assignment_validation_failed"
+        )
+        mock_llm.assert_not_called()
+
+    def test_invalid_evidence_id_types_are_rejected(self):
+        for evidence_id in (True, False, "1", 1.0, None):
+            with self.subTest(evidence_id=evidence_id):
+                malformed = self.valid_result()
+                malformed["metadata"]["evidence_id"] = evidence_id
+
+                result, mock_llm = self.run_rag_with_result([malformed])
+
+                self.assertEqual(
+                    result["status"],
+                    "evidence_assignment_validation_failed"
+                )
+                mock_llm.assert_not_called()
+
+    def test_non_positive_evidence_ids_are_rejected(self):
+        for evidence_id in (0, -1):
+            with self.subTest(evidence_id=evidence_id):
+                malformed = self.valid_result()
+                malformed["metadata"]["evidence_id"] = evidence_id
+
+                result, mock_llm = self.run_rag_with_result([malformed])
+
+                self.assertEqual(
+                    result["status"],
+                    "evidence_assignment_validation_failed"
+                )
+                mock_llm.assert_not_called()
+
+    def test_unassigned_evidence_id_is_rejected(self):
+        malformed = self.valid_result()
+        malformed["metadata"]["evidence_id"] = 999
+
+        result, mock_llm = self.run_rag_with_result([malformed])
+
+        self.assertEqual(
+            result["status"],
+            "evidence_assignment_validation_failed"
         )
         mock_llm.assert_not_called()
 
@@ -1089,6 +1194,7 @@ class TestRAGCaseIsolation(unittest.TestCase):
             )
         ):
             result = rag_service.ask_question(
+                indexed_evidence_ids={1},
                 question="Explain the finding.",
                 case_id="case-A"
             )

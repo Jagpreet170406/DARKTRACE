@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -405,6 +405,63 @@ def test_index_failure_records_safe_error_and_allows_retry(client):
     assert retry.json()["document_count"] == 2
 
 
+def test_index_final_commit_failure_cleans_up_vectors(client):
+    test_client, session_factory = client
+
+    investigation_id = create_investigation(session_factory)
+    evidence_id = create_evidence(session_factory)
+    assignment_id = create_assignment(
+        session_factory,
+        investigation_id,
+        evidence_id,
+    )
+
+    original_commit = Session.commit
+    commit_counts = {}
+
+    def fail_second_commit(db):
+        session_key = id(db)
+        commit_counts[session_key] = commit_counts.get(session_key, 0) + 1
+
+        if commit_counts[session_key] == 2:
+            raise RuntimeError("simulated final database commit failure")
+
+        return original_commit(db)
+
+    with (
+        patch.object(Session, "commit", new=fail_second_commit),
+        patch(
+            "app.routes.ai.index_evidence_documents",
+            return_value=3,
+        ) as mocked_index,
+        patch(
+            "app.routes.ai.delete_evidence_documents",
+        ) as mocked_cleanup,
+    ):
+        response = test_client.post(
+            f"/ai/investigations/{investigation_id}/evidence/{evidence_id}/index",
+            headers=auth_headers(),
+        )
+
+    assert response.status_code == 200
+
+    body = response.json()
+    assert body["index_status"] == "indexing_failed"
+    assert body["document_count"] == 0
+    assert body["indexed_at"] is None
+    assert "simulated final database commit failure" not in body["index_error"]
+
+    mocked_index.assert_called_once()
+    mocked_cleanup.assert_called_once_with(
+        investigation_id,
+        evidence_id,
+    )
+
+    stored = get_assignment(session_factory, assignment_id)
+    assert stored["index_status"] == "indexing_failed"
+    assert stored["document_count"] == 0
+    assert stored["indexed_at"] is None
+
 def test_index_rejects_zero_documents(client):
     test_client, session_factory = client
 
@@ -530,6 +587,7 @@ def test_ask_uses_investigation_uuid_and_returns_citations(client):
     mocked_ask.assert_called_once_with(
         question="What happened?",
         case_id=investigation_id,
+        indexed_evidence_ids={evidence_id},
         top_k=5,
     )
 
@@ -563,3 +621,4 @@ def test_ask_rejects_empty_question(client):
     )
 
     assert response.status_code == 422
+

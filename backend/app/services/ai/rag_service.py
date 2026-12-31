@@ -152,7 +152,12 @@ def _validate_distance(distance) -> float:
     return float(distance)
 
 
-def _validate_retrieved_results(results, case_id: str, top_k: int):
+def _validate_retrieved_results(
+    results,
+    case_id: str,
+    top_k: int,
+    indexed_evidence_ids: frozenset[int],
+):
     """
     Validate retrieved documents before they enter the LLM prompt.
 
@@ -179,6 +184,15 @@ def _validate_retrieved_results(results, case_id: str, top_k: int):
         # Defence in depth: never pass another case's evidence to the LLM.
         if metadata.get("case_id") != case_id:
             return None, None, "case_isolation_failed"
+
+        evidence_id = metadata.get("evidence_id")
+
+        if (
+            type(evidence_id) is not int
+            or evidence_id <= 0
+            or evidence_id not in indexed_evidence_ids
+        ):
+            return None, None, "evidence_assignment_validation_failed"
 
         try:
             reference_id = _validate_metadata_string(
@@ -232,13 +246,26 @@ def _validate_retrieved_results(results, case_id: str, top_k: int):
 def ask_question(
     question: str,
     case_id: str,
-    top_k: int = 5
+    indexed_evidence_ids,
+    top_k: int = 5,
 ):
     """Answer questions using evidence from one isolated investigation."""
 
     question = _validate_question(question)
     case_id = _validate_case_id(case_id)
     top_k = _validate_top_k(top_k)
+
+    if (
+        not isinstance(indexed_evidence_ids, (set, frozenset))
+        or not indexed_evidence_ids
+        or any(
+            type(evidence_id) is not int or evidence_id <= 0
+            for evidence_id in indexed_evidence_ids
+        )
+    ):
+        raise ValueError("A valid set of indexed evidence IDs is required.")
+
+    indexed_evidence_ids = frozenset(indexed_evidence_ids)
 
     results = search_documents(
         query=question,
@@ -257,7 +284,12 @@ def ask_question(
         )
 
     sources, context_records, validation_error = (
-        _validate_retrieved_results(results, case_id, top_k)
+        _validate_retrieved_results(
+            results,
+            case_id,
+            top_k,
+            indexed_evidence_ids,
+        )
     )
 
     if validation_error:
@@ -268,6 +300,8 @@ def ask_question(
                 "Retrieved evidence metadata failed validation.",
             "case_isolation_failed":
                 "Retrieved evidence failed case-isolation validation.",
+            "evidence_assignment_validation_failed":
+                "Retrieved evidence does not belong to a currently indexed evidence assignment.",
             "invalid_source_document":
                 "Retrieved evidence content failed validation.",
             "duplicate_reference_id":

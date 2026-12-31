@@ -47,7 +47,8 @@ class TestDocumentIdCollision(unittest.TestCase):
             "case_id": case_id,
             "reference_id": reference_id,
             "source": "FTK",
-            "artifact_type": "file"
+            "artifact_type": "file",
+            "evidence_id": 1
         }
 
     def test_same_document_id_in_different_cases_is_preserved(self):

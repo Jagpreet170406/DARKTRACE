@@ -12,7 +12,7 @@ from app.models.artifact import Artifact
 from app.models.macb import MACBArtifact, MACBFinding, MACBImport
 from app.models.registry_artifact import RegistryArtifact
 from app.services.ai.embeddings import MAX_TEXT_LENGTH, MAX_BATCH_SIZE
-from app.services.ai.vector_store import add_documents
+from app.services.ai.vector_store import add_documents, delete_evidence_documents
 
 
 MAX_FIELD_TEXT_LENGTH = 2048
@@ -601,23 +601,38 @@ def index_evidence_documents(
     case_id: str,
     evidence_id: int,
 ) -> int:
-    """Embed and store normalised evidence in bounded batches."""
+    """Replace one evidence item's vectors using bounded, fail-closed batches."""
     documents = build_evidence_documents(
         db=db,
         case_id=case_id,
         evidence_id=evidence_id,
     )
 
+    # Remove old vectors before indexing, including when the current
+    # database state contains no supported artifacts.
+    delete_evidence_documents(case_id, evidence_id)
+
     if not documents:
         return 0
 
-    for start in range(0, len(documents), MAX_BATCH_SIZE):
-        batch = documents[start:start + MAX_BATCH_SIZE]
+    try:
+        for start in range(0, len(documents), MAX_BATCH_SIZE):
+            batch = documents[start:start + MAX_BATCH_SIZE]
 
-        add_documents(
-            ids=[item["id"] for item in batch],
-            documents=[item["document"] for item in batch],
-            metadatas=[item["metadata"] for item in batch],
-        )
+            add_documents(
+                ids=[item["id"] for item in batch],
+                documents=[item["document"] for item in batch],
+                metadatas=[item["metadata"] for item in batch],
+            )
+    except Exception:
+        # Do not leave a partially indexed evidence item searchable.
+        try:
+            delete_evidence_documents(case_id, evidence_id)
+        except Exception as cleanup_error:
+            raise RuntimeError(
+                "Evidence indexing failed and vector cleanup also failed."
+            ) from cleanup_error
+
+        raise
 
     return len(documents)

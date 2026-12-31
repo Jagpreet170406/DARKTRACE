@@ -46,6 +46,7 @@ def _serialize_import(macb_import: MACBImport) -> dict:
 
     return {
         "id": macb_import.id,
+        "evidence_id": macb_import.evidence_id,
         "source_filename": macb_import.source_filename,
         "stored_filename": macb_import.stored_filename,
         "source_tool": macb_import.source_tool,

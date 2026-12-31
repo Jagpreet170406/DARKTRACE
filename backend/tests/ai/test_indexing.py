@@ -21,6 +21,16 @@ from app.models.registry_artifact import RegistryArtifact
 from app.services.ai import indexing
 
 
+@pytest.fixture(autouse=True)
+def isolate_vector_cleanup(monkeypatch):
+    """Keep ordinary indexing tests isolated from persistent ChromaDB data."""
+    monkeypatch.setattr(
+        indexing,
+        "delete_evidence_documents",
+        lambda case_id, evidence_id: None,
+    )
+
+
 @pytest.fixture
 def db_session():
     engine = create_engine(
@@ -335,6 +345,29 @@ def test_empty_evidence_returns_no_documents(db_session):
     add_documents.assert_not_called()
 
 
+def test_empty_evidence_still_clears_previous_vectors(
+    db_session,
+):
+    evidence = create_evidence(db_session)
+    investigation = create_investigation(db_session)
+
+    with patch.object(
+        indexing,
+        "delete_evidence_documents",
+    ) as delete_vectors:
+        count = indexing.index_evidence_documents(
+            db_session,
+            investigation.id,
+            evidence.id,
+        )
+
+    assert count == 0
+    delete_vectors.assert_called_once_with(
+        investigation.id,
+        evidence.id,
+    )
+
+
 def test_indexing_passes_document_ids_and_metadata_to_storage(db_session):
     evidence = create_evidence(db_session)
     investigation = create_investigation(db_session)
@@ -425,4 +458,68 @@ def test_macb_derived_finding_has_distinct_provenance(db_session):
     assert original[0]["metadata"]["reference_id"] != (
         derived[0]["metadata"]["reference_id"]
     )
+
+def test_later_batch_failure_cleans_all_evidence_vectors(db_session):
+    evidence = create_evidence(db_session)
+    investigation = create_investigation(db_session)
+
+    total = indexing.MAX_BATCH_SIZE + 1
+    for row_number in range(1, total + 1):
+        create_ftk_artifact(db_session, evidence.id, row_number)
+
+    with (
+        patch.object(
+            indexing,
+            "add_documents",
+            side_effect=[None, RuntimeError("simulated second batch failure")],
+        ) as add_documents,
+        patch.object(
+            indexing,
+            "delete_evidence_documents",
+        ) as delete_vectors,
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="simulated second batch failure",
+        ):
+            indexing.index_evidence_documents(
+                db_session,
+                investigation.id,
+                evidence.id,
+            )
+
+    assert add_documents.call_count == 2
+    assert delete_vectors.call_count == 2
+    delete_vectors.assert_any_call(investigation.id, evidence.id)
+
+
+def test_cleanup_failure_is_reported_after_indexing_failure(db_session):
+    evidence = create_evidence(db_session)
+    investigation = create_investigation(db_session)
+    create_ftk_artifact(db_session, evidence.id)
+
+    with (
+        patch.object(
+            indexing,
+            "add_documents",
+            side_effect=RuntimeError("simulated embedding failure"),
+        ),
+        patch.object(
+            indexing,
+            "delete_evidence_documents",
+            side_effect=[None, RuntimeError("simulated cleanup failure")],
+        ) as delete_vectors,
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Evidence indexing failed and vector cleanup also failed",
+        ):
+            indexing.index_evidence_documents(
+                db_session,
+                investigation.id,
+                evidence.id,
+            )
+
+    assert delete_vectors.call_count == 2
+
 
