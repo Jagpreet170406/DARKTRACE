@@ -613,11 +613,16 @@ export function initApp() {
 
   let androidEvidenceId = null;
   let androidImports = [];
+  let androidImportOffset = 0;
+  let androidImportTotal = 0;
+  const androidImportLimit = 50;
   let androidSelectedImport = null;
   let androidArtifacts = [];
   let androidOffset = 0;
   let androidTotal = 0;
   let androidSearchTimer = null;
+  let androidImportRequestId = 0;
+  let androidArtifactRequestId = 0;
   const androidLimit = 50;
 
   async function androidFetchJson(url, options = {}) {
@@ -657,48 +662,96 @@ export function initApp() {
 
   function androidRenderImports() {
     const container = $("#aalerts");
+    const pagination = $("#android-import-pagination");
 
     if (!androidImports.length) {
       container.innerHTML =
         '<p class="sub">No Android CSV imports exist for this evidence record yet.</p>';
-      return;
+    } else {
+      container.innerHTML = androidImports.map(item => `
+        <div class="row">
+          <div class="t">
+            <b>${esc(item.source_filename)}</b>
+            <small>${esc(item.record_count)} records ? ${esc(item.imported_at || "Date unavailable")}</small>
+          </div>
+          <button class="btn" type="button" data-android-import="${esc(item.id)}">
+            ${androidSelectedImport?.id === item.id ? "Selected" : "View"}
+          </button>
+        </div>
+      `).join("");
+
+      container.querySelectorAll("[data-android-import]").forEach(button => {
+        button.addEventListener("click", async () => {
+          const selected = androidImports.find(
+            item => String(item.id) === button.dataset.androidImport
+          );
+
+          if (!selected) return;
+
+          androidSelectedImport = selected;
+          androidUpdateStats();
+          androidRenderImports();
+
+          try {
+            await androidLoadArtifacts(false);
+          } catch (error) {
+            androidStatus(error.message);
+          }
+        });
+      });
     }
 
-    container.innerHTML = androidImports.map(item => `
-      <div class="row">
-        <div class="t">
-          <b>${esc(item.source_filename)}</b>
-          <small>${esc(item.record_count)} records · ${esc(item.imported_at || "Date unavailable")}</small>
-        </div>
-        <button class="btn" type="button" data-android-import="${esc(item.id)}">
-          ${androidSelectedImport?.id === item.id ? "Selected" : "View"}
-        </button>
-      </div>
-    `).join("");
+    if (!pagination) return;
 
-    container.querySelectorAll("[data-android-import]").forEach(button => {
-      button.addEventListener("click", async () => {
-        const selected = androidImports.find(
-          item => String(item.id) === button.dataset.androidImport
+    const start = androidImportTotal ? androidImportOffset + 1 : 0;
+    const end = androidImportOffset + androidImports.length;
+
+    pagination.innerHTML =
+      `Showing ${start} to ${end} of ${androidImportTotal} imports.` +
+      (androidImportOffset > 0
+        ? ' <button class="btn" type="button" id="android-import-previous">Previous</button>'
+        : "") +
+      (androidImportOffset + androidImports.length < androidImportTotal
+        ? ' <button class="btn" type="button" id="android-import-next">Next</button>'
+        : "");
+
+    const previous = $("#android-import-previous");
+    const next = $("#android-import-next");
+
+    if (previous) {
+      previous.addEventListener("click", async () => {
+        androidImportOffset = Math.max(
+          0,
+          androidImportOffset - androidImportLimit
         );
 
-        if (!selected) return;
-
-        androidSelectedImport = selected;
-        androidUpdateStats();
-        androidRenderImports();
-
         try {
-          await androidLoadArtifacts(false);
+          await androidLoadImports();
         } catch (error) {
           androidStatus(error.message);
         }
       });
-    });
+    }
+
+    if (next) {
+      next.addEventListener("click", async () => {
+        androidImportOffset += androidImportLimit;
+
+        try {
+          await androidLoadImports();
+        } catch (error) {
+          androidStatus(error.message);
+        }
+      });
+    }
   }
 
   async function androidLoadArtifacts(append = false) {
     if (!androidEvidenceId || !androidSelectedImport) return;
+
+    const evidenceId = androidEvidenceId;
+    const importId = androidSelectedImport.id;
+    const requestId = ++androidArtifactRequestId;
 
     if (!append) {
       androidOffset = 0;
@@ -706,7 +759,7 @@ export function initApp() {
     }
 
     const params = new URLSearchParams({
-      evidence_id: String(androidEvidenceId),
+      evidence_id: String(evidenceId),
       limit: String(androidLimit),
       offset: String(androidOffset)
     });
@@ -717,9 +770,31 @@ export function initApp() {
     if (search) params.set("search", search);
     if (artifactType) params.set("artifact_type", artifactType);
 
-    const data = await androidFetchJson(
-      `/api/android/imports/${androidSelectedImport.id}/artifacts?${params}`
-    );
+    let data;
+
+    try {
+      data = await androidFetchJson(
+        `/api/android/imports/${importId}/artifacts?${params}`
+      );
+    } catch (error) {
+      if (
+        requestId !== androidArtifactRequestId ||
+        evidenceId !== androidEvidenceId ||
+        String(androidSelectedImport?.id) !== String(importId)
+      ) {
+        return;
+      }
+
+      throw error;
+    }
+
+    if (
+      requestId !== androidArtifactRequestId ||
+      evidenceId !== androidEvidenceId ||
+      String(androidSelectedImport?.id) !== String(importId)
+    ) {
+      return;
+    }
 
     androidTotal = data.total;
     androidArtifacts = append
@@ -768,14 +843,51 @@ export function initApp() {
     androidStatus(`Loaded ${shown} of ${androidTotal} Android records.`);
   }
 
-  async function androidLoadImports() {
+  async function androidLoadImports(resetOffset = false) {
     if (!androidEvidenceId) return;
 
-    const data = await androidFetchJson(
-      `/api/android/imports?evidence_id=${encodeURIComponent(androidEvidenceId)}`
-    );
+    // Invalidate artifact requests belonging to the previously selected import.
+    androidArtifactRequestId += 1;
 
-    androidImports = data.results || [];
+    if (resetOffset) {
+      androidImportOffset = 0;
+    }
+
+    const evidenceId = androidEvidenceId;
+    const requestId = ++androidImportRequestId;
+
+    const params = new URLSearchParams({
+      evidence_id: String(evidenceId),
+      limit: String(androidImportLimit),
+      offset: String(androidImportOffset)
+    });
+
+    let data;
+
+    try {
+      data = await androidFetchJson(
+        `/api/android/imports?${params}`
+      );
+    } catch (error) {
+      if (
+        requestId !== androidImportRequestId ||
+        evidenceId !== androidEvidenceId
+      ) {
+        return;
+      }
+
+      throw error;
+    }
+
+    if (
+      requestId !== androidImportRequestId ||
+      evidenceId !== androidEvidenceId
+    ) {
+      return;
+    }
+
+    androidImports = Array.isArray(data.results) ? data.results : [];
+    androidImportTotal = Number(data.total) || 0;
     androidSelectedImport = androidImports[0] || null;
 
     androidUpdateStats();
@@ -814,17 +926,31 @@ export function initApp() {
         return;
       }
 
-      selector.value = String(records[0].id);
-      androidEvidenceId = Number(records[0].id);
+      selector.value = "";
+      androidEvidenceId = null;
 
-      await androidLoadImports();
-      androidStatus("Evidence records loaded.");
+      androidImports = [];
+      androidSelectedImport = null;
+      androidArtifacts = [];
+      androidTotal = 0;
+
+      androidUpdateStats();
+      androidRenderImports();
+      table($("#atable"), ["CSV row", "Artifact type", "Original CSV fields (JSON)"], []);
+      $("#android-source").textContent = "Select an evidence record to view Android imports.";
+      $("#android-pagination").textContent = "";
+
+      androidStatus("Evidence records loaded. Select an evidence record to continue.");
     } catch (error) {
       androidStatus(error.message);
     }
   }
 
   $("#android-evidence").addEventListener("change", async event => {
+    androidImportRequestId += 1;
+    androidArtifactRequestId += 1;
+    androidImportOffset = 0;
+    androidImportTotal = 0;
     androidEvidenceId = event.target.value ? Number(event.target.value) : null;
     androidSelectedImport = null;
     androidImports = [];
@@ -860,8 +986,9 @@ export function initApp() {
       return;
     }
 
+    const uploadEvidenceId = androidEvidenceId;
     const formData = new FormData();
-    formData.append("evidence_id", String(androidEvidenceId));
+    formData.append("evidence_id", String(uploadEvidenceId));
     formData.append("csv_file", file);
 
     const button = $("#android-import-btn");
@@ -875,14 +1002,18 @@ export function initApp() {
         body: formData
       });
 
+      if (androidEvidenceId !== uploadEvidenceId) return;
+
       $("#androidcsv").value = "";
       androidStatus(
         `Imported ${result.record_count} records from ${result.source_filename}.`
       );
 
-      await androidLoadImports();
+      await androidLoadImports(true);
     } catch (error) {
-      androidStatus(error.message);
+      if (androidEvidenceId === uploadEvidenceId) {
+        androidStatus(error.message);
+      }
     } finally {
       button.disabled = false;
       button.textContent = "Import CSV";
