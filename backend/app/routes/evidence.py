@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.crud import evidence as evidence_crud
-from app.schemas.evidence import EvidenceCreate, EvidenceResponse
+from app.schemas.evidence import EvidenceCreate, EvidenceResponse, EvidenceSummaryResponse
 
 from app.core.security import verify_api_key
 
@@ -29,7 +29,7 @@ def create_evidence(
 
 @router.get(
     "/",
-    response_model=list[EvidenceResponse],
+    response_model=list[EvidenceSummaryResponse],
 )
 def get_all_evidence(
     db: Session = Depends(get_db),
@@ -39,7 +39,7 @@ def get_all_evidence(
 
 @router.get(
     "/{evidence_id}",
-    response_model=EvidenceResponse,
+    response_model=EvidenceSummaryResponse,
 )
 def get_evidence(
     evidence_id: int,

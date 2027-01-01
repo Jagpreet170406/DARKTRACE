@@ -74,3 +74,16 @@ class FTKArtifactSummaryResponse(BaseModel):
     source_row_number: int
 
     model_config = ConfigDict(from_attributes=True)
+
+class EvidenceSummaryResponse(BaseModel):
+    id: int
+    evidence_name: str
+    source_tool: str
+    file_name: str
+    file_path: str
+    file_hash: str | None = None
+    evidence_type: str | None = None
+    description: str | None = None
+    imported_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
