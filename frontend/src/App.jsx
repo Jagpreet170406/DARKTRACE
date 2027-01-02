@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect } from "react";
 import { initApp } from "./app.js";
 
@@ -20,14 +20,14 @@ export default function App() {
 
           <nav>
             <h6>Workspace</h6>
-            <a href="#dashboard" data-v="dashboard"><i>◧</i>Main dashboard</a>
-            <a href="#ai" data-v="ai"><i>✦</i>AI &amp; RAG<b>AI-01</b></a>
-            <a href="#android" data-v="android"><i>▣</i>Android Autopsy<b>AND-01</b></a>
-            <a href="#registry" data-v="registry"><i>▤</i>Windows Registry<b>REG-01</b></a>
-            <a href="#fs" data-v="fs"><i>▦</i>File system<b>FS-01</b></a>
-            <a href="#reports" data-v="reports"><i>❏</i>Reports<b>IR-01</b></a>
+            <a href="#dashboard" data-v="dashboard"><i>â—§</i>Main dashboard</a>
+            <a href="#ai" data-v="ai"><i>âœ¦</i>AI &amp; RAG<b>AI-01</b></a>
+            <a href="#android" data-v="android"><i>â–£</i>Android Autopsy<b>AND-01</b></a>
+            <a href="#registry" data-v="registry"><i>â–¤</i>Windows Registry<b>REG-01</b></a>
+            <a href="#fs" data-v="fs"><i>â–¦</i>File system<b>FS-01</b></a>
+            <a href="#reports" data-v="reports"><i>â</i>Reports<b>IR-01</b></a>
             <a href="#macb" data-v="macb"><i>MACB</i>Autopsy MACB<b>MACB-01</b></a>
-            <a href="#ftk" data-v="ftk"><i>▨</i>FTK Imager<b>FTK-01</b></a>
+            <a href="#ftk" data-v="ftk"><i>â–¨</i>FTK Imager<b>FTK-01</b></a>
 
             <div className="phead">
               <h6>Projects</h6>
@@ -35,22 +35,22 @@ export default function App() {
             </div>
 
             <div id="projnav"></div>
-            <a href="#projects" data-v="projects"><i>▥</i>All projects</a>
+            <a href="#projects" data-v="projects"><i>â–¥</i>All projects</a>
 
             <h6>Case tools</h6>
-            <a href="#ingest" data-v="ingest"><i>⇪</i>Evidence ingestion</a>
-            <a href="#custody" data-v="custody"><i>⛓</i>Chain of custody</a>
+            <a href="#ingest" data-v="ingest"><i>â‡ª</i>Evidence ingestion</a>
+            <a href="#custody" data-v="custody"><i>â›“</i>Chain of custody</a>
           </nav>
 
           <div className="air">
-            <strong>● Air-gapped mode</strong>
+            <strong>â— Air-gapped mode</strong>
             <span>Local inference. No external API. Ollama runtime simulated status.</span>
           </div>
         </aside>
 
         <main>
           <header className="top">
-            <button className="menu" id="menu" aria-label="Toggle menu">☰</button>
+            <button className="menu" id="menu" aria-label="Toggle menu">â˜°</button>
             <div className="crumb">Workspace / <b id="crumb">Overview</b></div>
             <select id="proj" aria-label="Project"></select>
             <select id="case" aria-label="Case">
@@ -69,7 +69,7 @@ export default function App() {
                 <h1>Investigation dashboard</h1>
                 <p>A consolidated view of evidence, detections and investigation progress.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="stats">
@@ -80,7 +80,7 @@ export default function App() {
             </div>
 
             <div className="grid2">
-              <div className="card"><h3>Priority findings</h3><p className="sub">Deterministic parser output · demo dataset</p><div id="findings"></div></div>
+              <div className="card"><h3>Priority findings</h3><p className="sub">Deterministic parser output Â· demo dataset</p><div id="findings"></div></div>
               <div className="card"><h3>Evidence register</h3><p className="sub">Files stored in local case workspace</p><div id="evlist"></div></div>
               <div className="card"><h3>Unified investigation timeline</h3><p className="sub">All timestamps normalized to UTC</p><ol className="tl" id="timeline"></ol></div>
               <div className="card">
@@ -89,8 +89,8 @@ export default function App() {
                 <div className="bar"><span>Evidence ingestion</span><b>100%</b><i style={{ "--w": "100%" }}></i></div>
                 <div className="bar"><span>Parsing &amp; extraction</span><b>100%</b><i style={{ "--w": "100%" }}></i></div>
                 <div className="bar"><span>Analyst review</span><b>62%</b><i style={{ "--w": "62%" }}></i></div>
-                <p className="ok">● Local AI runtime ready</p>
-                <p className="sub">Ollama · locally installed Qwen model · cloud disabled</p>
+                <p className="ok">â— Local AI runtime ready</p>
+                <p className="sub">Ollama Â· locally installed Qwen model Â· cloud disabled</p>
               </div>
             </div>
           </section>
@@ -99,26 +99,26 @@ export default function App() {
           <section className="view" id="v-ai">
             <div className="head">
               <div>
-                <small>AI-01 · Local inference</small>
+                <small>AI-01 Â· Local inference</small>
                 <h1>Evidence interrogation</h1>
                 <p>Ask natural-language questions across indexed case evidence. Responses cite source artifacts.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="grid2 ai">
               <div className="card chat">
                 <div className="chathead">
                   <div>
-                    <h3>✦ DARKTRACE AI</h3>
-                    <p className="sub">Local RAG assistant · Ollama + ChromaDB</p>
+                    <h3>âœ¦ DARKTRACE AI</h3>
+                    <p className="sub">Local RAG assistant Â· Ollama + ChromaDB</p>
                   </div>
                   <span className="pill sm">Local model</span>
                 </div>
                 <p className="ctx" id="ctx"></p>
                 <div className="msgs" id="msgs" aria-live="polite"></div>
                 <form id="askform">
-                  <input id="ask" placeholder="Ask about evidence in this case…" autoComplete="off" />
+                  <input id="ask" placeholder="Ask about evidence in this caseâ€¦" autoComplete="off" />
                   <button className="btn">Ask AI</button>
                 </form>
                 <p className="sub">Prototype simulation: responses are sample content, not generated by a connected local model.</p>
@@ -149,52 +149,72 @@ export default function App() {
           <section className="view" id="v-android">
             <div className="head">
               <div>
-                <small>AND-01 · Android artifact parser</small>
+                <small>AND-01 Â· Android artifact parser</small>
                 <h1>Android Autopsy</h1>
                 <p>Review original Android artifact records exported from Autopsy.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="stats">
               <div className="card">
                 <span>Evidence</span>
-                <strong id="astat-evidence">—</strong>
+                <strong id="astat-evidence">â€”</strong>
                 <em>Selected evidence record</em>
               </div>
               <div className="card">
                 <span>Imports</span>
-                <strong id="astat-imports">—</strong>
+                <strong id="astat-imports">â€”</strong>
                 <em>Android CSV imports</em>
               </div>
               <div className="card">
                 <span>Records</span>
-                <strong id="astat-records">—</strong>
+                <strong id="astat-records">â€”</strong>
                 <em>Records in selected import</em>
               </div>
               <div className="card">
                 <span>SHA-256</span>
-                <strong id="astat-hash">—</strong>
+                <strong id="astat-hash">â€”</strong>
                 <em>Uploaded CSV integrity hash</em>
               </div>
             </div>
 
             <div className="card">
-              <h3>Import Autopsy Android CSV</h3>
-              <p className="sub">Import an exported CSV into an existing evidence record.</p>
+              <h3>Android evidence source</h3>
+              <p className="sub">Choose whether to view existing Android evidence or import a new Autopsy CSV.</p>
 
               <form id="androidform" autoComplete="off">
                 <div className="filters">
-                  <select id="android-evidence" required autoComplete="off">
+                  <label>
+                    <input type="radio" name="android-mode" id="android-mode-existing" value="existing" defaultChecked />
+                    Use existing evidence
+                  </label>
+                  <label>
+                    <input type="radio" name="android-mode" id="android-mode-new" value="new" />
+                    Upload a new CSV
+                  </label>
+                </div>
+
+                <div id="android-existing-panel">
+                  <label htmlFor="android-evidence">Evidence record</label>
+                  <select id="android-evidence" autoComplete="off">
                     <option value="">Loading evidence records...</option>
                   </select>
-                  <input id="androidcsv" type="file" accept=".csv,text/csv" required />
-                  <button className="btn" type="submit" id="android-import-btn">
-                    Import CSV
-                  </button>
                 </div>
+
+                <div id="android-upload-panel" hidden>
+                  <label htmlFor="androidcsv">Autopsy Android CSV export</label>
+                  <div className="filters">
+                    <input id="androidcsv" type="file" accept=".csv,text/csv" />
+                    <button className="btn" type="submit" id="android-import-btn">
+                      Import CSV
+                    </button>
+                  </div>
+                  <p className="sub">A new evidence record will be created automatically using the CSV filename and SHA-256 hash.</p>
+                </div>
+
                 <p className="sub" id="android-status" role="status">
-                  Select an evidence record and an Autopsy CSV export.
+                  Select an existing evidence record to view its Android imports.
                 </p>
               </form>
             </div>
@@ -206,7 +226,7 @@ export default function App() {
                   Select evidence to view its Android imports.
                 </p>
                 <div className="filters">
-                  <input id="asearch" placeholder="Search original CSV fields…" />
+                  <input id="asearch" placeholder="Search original CSV fieldsâ€¦" />
                   <select id="afilter">
                     <option value="">All artifact types</option>
                     <option value="unclassified">Unclassified</option>
@@ -245,11 +265,11 @@ export default function App() {
           <section className="view" id="v-registry">
             <div className="head">
               <div>
-                <small>REG-01 · Registry hive parser</small>
+                <small>REG-01 Â· Registry hive parser</small>
                 <h1>Windows Registry</h1>
                 <p>Review persistence keys, USB history and service changes from exported registry hives.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="stats">
@@ -262,9 +282,9 @@ export default function App() {
             <div className="grid2 wide">
               <div className="card">
                 <h3>Parsed registry entries</h3>
-                <p className="sub">Source: NTUSER.DAT, SYSTEM · SHA-256 verified</p>
+                <p className="sub">Source: NTUSER.DAT, SYSTEM Â· SHA-256 verified</p>
                 <div className="filters">
-                  <input id="rsearch" placeholder="Search key path, value or hive…" />
+                  <input id="rsearch" placeholder="Search key path, value or hiveâ€¦" />
                   <select id="rfilter">
                     <option value="">All hives</option>
                     <option>SYSTEM</option>
@@ -290,11 +310,11 @@ export default function App() {
           <section className="view" id="v-fs">
             <div className="head">
               <div>
-                <small>FS-01 · Metadata</small>
+                <small>FS-01 Â· Metadata</small>
                 <h1>FAT32 &amp; NTFS metadata timeline</h1>
                 <p>Inspect file metadata across supported FAT32 and NTFS partition images, then export investigation artifacts.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="stats">
@@ -307,9 +327,9 @@ export default function App() {
             <div className="grid2 wide">
               <div className="card">
                 <h3>Unified MACB timeline</h3>
-                <p className="sub">Source: nt1_lab_disk.dd · FAT32/NTFS</p>
+                <p className="sub">Source: nt1_lab_disk.dd Â· FAT32/NTFS</p>
                 <div className="filters">
-                  <input id="fsearch" placeholder="Search file path or extension…" />
+                  <input id="fsearch" placeholder="Search file path or extensionâ€¦" />
                   <select id="ffilter">
                     <option value="">All MACB events</option>
                     <option>M</option>
@@ -319,12 +339,12 @@ export default function App() {
                   </select>
                 </div>
                 <div className="tw"><table id="ftable"></table></div>
-                <p className="sub">Legend: M = Modified · A = Accessed · C = Changed · B = Created</p>
+                <p className="sub">Legend: M = Modified Â· A = Accessed Â· C = Changed Â· B = Created</p>
               </div>
 
               <div className="card">
                 <h3>Artifact &amp; exports</h3>
-                <p className="sub">Metadata-only analysis · no raw sector carving</p>
+                <p className="sub">Metadata-only analysis Â· no raw sector carving</p>
                 <dl className="kv">
                   <dt>Disk format</dt><dd>FAT32</dd>
                   <dt>Evidence size</dt><dd>2.4 GB</dd>
@@ -343,11 +363,11 @@ export default function App() {
           <section className="view" id="v-reports">
             <div className="head">
               <div>
-                <small>IR-02 · Reporting</small>
+                <small>IR-02 Â· Reporting</small>
                 <h1>Incident reports</h1>
                 <p>Build a structured report using analyst-reviewed findings and traceable evidence references.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="grid2 wide">
@@ -359,7 +379,7 @@ export default function App() {
 
               <div className="card">
                 <h3>Report configuration</h3>
-                <p className="sub">PDF / HTML export UI · backend not connected</p>
+                <p className="sub">PDF / HTML export UI Â· backend not connected</p>
                 <label className="f">Report title<input id="rtitle" defaultValue="Incident Investigation Report" /></label>
                 <label className="f">Intended audience
                   <select id="raud">
@@ -388,11 +408,11 @@ export default function App() {
                 <h1>Investigation projects</h1>
                 <p>Group related cases, evidence and AI conversations. Selecting a project keeps you in your current workspace tool.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="ptools">
-              <input id="psearch" placeholder="Search projects, cases, instructions and AI conversations…" />
+              <input id="psearch" placeholder="Search projects, cases, instructions and AI conversationsâ€¦" />
               <label className="chk"><input type="checkbox" id="parch" /> Show archived</label>
               <button className="btn" id="pnew">+ New project</button>
             </div>
@@ -428,7 +448,7 @@ export default function App() {
           <section className="view" id="v-ftk">
             <div className="head">
               <div>
-                <small>FTK-01 · Forensic CSV Import</small>
+                <small>FTK-01 Â· Forensic CSV Import</small>
                 <h1>FTK Imager Analysis</h1>
                 <p>Import exported FTK hash lists for validation, normalisation and forensic analysis.</p>
               </div>
@@ -600,7 +620,7 @@ export default function App() {
           <section className="view" id="v-macb">
             <div className="head">
               <div>
-                <small>MACB-01 · Autopsy import</small>
+                <small>MACB-01 Â· Autopsy import</small>
                 <h1>Autopsy MACB Analysis</h1>
                 <p>Import exported Autopsy timestamps, review artifact metadata and investigate timestamp divergences.</p>
               </div>
@@ -682,7 +702,7 @@ export default function App() {
                 <h1>Evidence ingestion</h1>
                 <p>Add files to the case. Each file is hashed locally and never leaves this machine.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <label className="drop" id="drop">
@@ -706,7 +726,7 @@ export default function App() {
                 <h1>Chain of custody</h1>
                 <p>Every action on an evidence item, in order, with who did it and when.</p>
               </div>
-              <span className="pill">● Local environment</span>
+              <span className="pill">â— Local environment</span>
             </div>
 
             <div className="card">
@@ -744,3 +764,4 @@ export default function App() {
     </>
   );
 }
+

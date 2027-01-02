@@ -1,4 +1,4 @@
-import { initMacb } from "./macb.js";
+﻿import { initMacb } from "./macb.js";
 let started = false;
 
 export function initApp() {
@@ -21,27 +21,21 @@ export function initApp() {
     { ic: "REG", name: "NTUSER.DAT", type: "Windows registry hive", tag: "REG" },
     { ic: "NT", name: "ntfs_partition.dd", type: "Raw NTFS image", tag: "FS" },
     { ic: "FAT", name: "disk_fat32.dd", type: "Raw FAT32 image", tag: "FS" }
-  ].map(e => ({ ...e, meta: e.type + " Â· SHA-256 verified" }));
+  ].map(e => ({ ...e, meta: e.type + " Ã‚Â· SHA-256 verified" }));
 
   const findings = [
-    { t: "Sideloaded Android app with SMS and contacts access", s: "AND-01 Â· com.sys.updater Â· unknown source Â· 04:10 UTC", sev: "hi" },
-    { t: "Run-key persistence pointing to update.exe", s: "REG-01 Â· NTUSER.DAT Â· HKCU Run Â· 04:19 UTC", sev: "hi" },
-    { t: "Recently modified executable observed", s: "FS-01 Â· NTFS metadata anomaly Â· 04:21 UTC", sev: "md" }
+    { t: "Sideloaded Android app with SMS and contacts access", s: "AND-01 Ã‚Â· com.sys.updater Ã‚Â· unknown source Ã‚Â· 04:10 UTC", sev: "hi" },
+    { t: "Run-key persistence pointing to update.exe", s: "REG-01 Ã‚Â· NTUSER.DAT Ã‚Â· HKCU Run Ã‚Â· 04:19 UTC", sev: "hi" },
+    { t: "Recently modified executable observed", s: "FS-01 Ã‚Â· NTFS metadata anomaly Ã‚Â· 04:21 UTC", sev: "md" }
   ];
 
   const timeline = [
-    ["04:10:02", "Unknown APK sideloaded", "android_extract.tar Â· com.sys.updater"],
-    ["04:15:10", "USB storage device connected", "SYSTEM hive Â· USBSTOR"],
-    ["04:19:44", "Run-key persistence added", "NTUSER.DAT Â· update.exe"],
-    ["04:21:44", "Executable metadata changed", "NTFS image Â· inode offset observed"]
+    ["04:10:02", "Unknown APK sideloaded", "android_extract.tar Ã‚Â· com.sys.updater"],
+    ["04:15:10", "USB storage device connected", "SYSTEM hive Ã‚Â· USBSTOR"],
+    ["04:19:44", "Run-key persistence added", "NTUSER.DAT Ã‚Â· update.exe"],
+    ["04:21:44", "Executable metadata changed", "NTFS image Ã‚Â· inode offset observed"]
   ];
 
-  const droid = [
-    ["04:10:02", "com.sys.updater", "App install", "Sideloaded APK (unknown source)", "Suspicious"],
-    ["04:11:30", "Messages", "SMS", "Outgoing to unrecognised number", "Review"],
-    ["04:13:18", "Chrome", "Download", "update_v2.apk", "Review"],
-    ["04:14:05", "Contacts", "Export", "312 contacts read by com.sys.updater", "Suspicious"]
-  ];
 
   const reg = [
     ["04:15:10", "SYSTEM", "...\\Enum\\USBSTOR", "Kingston DataTraveler", "Review"],
@@ -216,7 +210,7 @@ export function initApp() {
 
       return `<button class="pi${on ? " on" : ""}" data-p="${p.id}">
         <b>${esc(p.name)}</b>
-        <small>${plural(p.cases.length, "case")} Â· Updated ${rel(p.updated)}</small>
+        <small>${plural(p.cases.length, "case")} Ã‚Â· Updated ${rel(p.updated)}</small>
       </button>` +
       (on
         ? p.cases.map(c =>
@@ -228,7 +222,7 @@ export function initApp() {
 
   function renderCtx() {
     $("#ctx").innerHTML =
-      `Project context: <b>${esc(cur().name)}</b> Â· Case ${esc(P.activeCase || "none")} Â· Evidence from other projects is excluded`;
+      `Project context: <b>${esc(cur().name)}</b> Ã‚Â· Case ${esc(P.activeCase || "none")} Ã‚Â· Evidence from other projects is excluded`;
   }
 
   function renderChat() {
@@ -256,7 +250,7 @@ export function initApp() {
             evidence.find(e => e.name === n) || {
               ic: n.split(".").pop().slice(0, 3).toUpperCase(),
               name: n,
-              meta: "Ingested file Â· SHA-256 verified",
+              meta: "Ingested file Ã‚Â· SHA-256 verified",
               tag: "NEW"
             }
           )
@@ -286,7 +280,7 @@ export function initApp() {
               <span class="tg ok">${esc(p.type)}</span>
             </div>
             <p class="sub">${esc(p.desc || "No description")}</p>
-            <p class="meta">${plural(p.cases.length, "case")} Â· ${plural(p.chats.length, "AI conversation")} Â· Updated ${rel(p.updated)}</p>
+            <p class="meta">${plural(p.cases.length, "case")} Ã‚Â· ${plural(p.chats.length, "AI conversation")} Ã‚Â· Updated ${rel(p.updated)}</p>
             <div class="acts">
               ${
                 p.archived
@@ -595,7 +589,7 @@ export function initApp() {
     </div>`;
 
   $("#ralerts").innerHTML =
-    alertRow("Run-key persistence", "HKCU Run Â· update.exe", "hi", "HIGH") +
+    alertRow("Run-key persistence", "HKCU Run Ã‚Â· update.exe", "hi", "HIGH") +
     alertRow("USB storage connected", "Kingston DataTraveler", "md", "MED");
 
   /* ---------- filterable tables ---------- */
@@ -650,13 +644,13 @@ export function initApp() {
   }
 
   function androidUpdateStats() {
-    $("#astat-evidence").textContent = androidEvidenceId ?? "—";
+    $("#astat-evidence").textContent = androidEvidenceId ?? "â€”";
     $("#astat-imports").textContent = androidImports.length;
     $("#astat-records").textContent =
-      androidSelectedImport ? androidSelectedImport.record_count : "—";
+      androidSelectedImport ? androidSelectedImport.record_count : "â€”";
 
     const hash = androidSelectedImport?.source_sha256 || "";
-    $("#astat-hash").textContent = hash ? hash.slice(0, 12) + "…" : "—";
+    $("#astat-hash").textContent = hash ? hash.slice(0, 12) + "â€¦" : "â€”";
     $("#astat-hash").title = hash;
   }
 
@@ -816,7 +810,7 @@ export function initApp() {
     const shown = androidArtifacts.length;
 
     $("#android-pagination").innerHTML =
-      `Showing ${shown ? 1 : 0}–${shown} of ${androidTotal} records.` +
+      `Showing ${shown ? 1 : 0}â€“${shown} of ${androidTotal} records.` +
       (shown < androidTotal
         ? ' <button class="btn" type="button" id="android-load-more">Load more</button>'
         : "");
@@ -838,7 +832,7 @@ export function initApp() {
     }
 
     $("#android-source").textContent =
-      `${androidSelectedImport.source_filename} · SHA-256: ${androidSelectedImport.source_sha256}`;
+      `${androidSelectedImport.source_filename} Â· SHA-256: ${androidSelectedImport.source_sha256}`;
 
     androidStatus(`Loaded ${shown} of ${androidTotal} Android records.`);
   }
@@ -917,7 +911,7 @@ export function initApp() {
       selector.innerHTML = '<option value="">Select evidence...</option>' +
         records.map(item => `
           <option value="${esc(item.id)}">
-            ${esc(item.evidence_name || item.file_name || "Evidence")} · ID ${esc(item.id)}
+            ${esc(item.evidence_name || item.file_name || "Evidence")} Â· ID ${esc(item.id)}
           </option>
         `).join("");
 
@@ -971,30 +965,67 @@ export function initApp() {
     }
   });
 
+  function androidSetMode(mode) {
+    const isNew = mode === "new";
+
+    $("#android-existing-panel").hidden = isNew;
+    $("#android-upload-panel").hidden = !isNew;
+
+    if (isNew) {
+      androidImportRequestId += 1;
+      androidArtifactRequestId += 1;
+      androidEvidenceId = null;
+      androidSelectedImport = null;
+      androidImports = [];
+      androidArtifacts = [];
+      androidImportTotal = 0;
+      androidTotal = 0;
+
+      androidUpdateStats();
+      androidRenderImports();
+      table($("#atable"), ["CSV row", "Artifact type", "Original CSV fields (JSON)"], []);
+      $("#android-source").textContent = "Upload a new Autopsy CSV to create an evidence record.";
+      $("#android-pagination").textContent = "";
+      androidStatus("Choose an Autopsy Android CSV to create a new evidence record.");
+    } else {
+      androidStatus("Select an existing evidence record to view its Android imports.");
+    }
+  }
+
+  $("#android-mode-existing").addEventListener("change", () => {
+    if ($("#android-mode-existing").checked) {
+      androidSetMode("existing");
+    }
+  });
+
+  $("#android-mode-new").addEventListener("change", () => {
+    if ($("#android-mode-new").checked) {
+      androidSetMode("new");
+    }
+  });
+
   $("#androidform").addEventListener("submit", async event => {
     event.preventDefault();
 
-    const file = $("#androidcsv").files[0];
-
-    if (!androidEvidenceId) {
-      androidStatus("Select an evidence record first.");
+    if (!$("#android-mode-new").checked) {
+      androidStatus("Select Upload a new CSV to import a new Autopsy export.");
       return;
     }
+
+    const file = $("#androidcsv").files[0];
 
     if (!file) {
       androidStatus("Choose an Autopsy CSV file first.");
       return;
     }
 
-    const uploadEvidenceId = androidEvidenceId;
     const formData = new FormData();
-    formData.append("evidence_id", String(uploadEvidenceId));
     formData.append("csv_file", file);
 
     const button = $("#android-import-btn");
     button.disabled = true;
     button.textContent = "Importing...";
-    androidStatus("Uploading and importing CSV...");
+    androidStatus("Uploading CSV and creating its evidence record...");
 
     try {
       const result = await androidFetchJson("/api/android/import", {
@@ -1002,24 +1033,37 @@ export function initApp() {
         body: formData
       });
 
-      if (androidEvidenceId !== uploadEvidenceId) return;
+      if (!result.evidence_id) {
+        throw new Error("Import succeeded but the response did not include an evidence ID.");
+      }
 
       $("#androidcsv").value = "";
+
+      // Return to existing-evidence mode and select the newly created record.
+      $("#android-mode-existing").checked = true;
+      androidSetMode("existing");
+
+      await androidLoadEvidence();
+
+      const selector = $("#android-evidence");
+      selector.value = String(result.evidence_id);
+
+      if (selector.value !== String(result.evidence_id)) {
+        throw new Error("The new evidence record was created but could not be selected.");
+      }
+
+      selector.dispatchEvent(new Event("change", { bubbles: true }));
+
       androidStatus(
         `Imported ${result.record_count} records from ${result.source_filename}.`
       );
-
-      await androidLoadImports(true);
     } catch (error) {
-      if (androidEvidenceId === uploadEvidenceId) {
-        androidStatus(error.message);
-      }
+      androidStatus(error.message);
     } finally {
       button.disabled = false;
       button.textContent = "Import CSV";
     }
   });
-
   $("#asearch").addEventListener("input", () => {
     if (!androidSelectedImport) return;
 
@@ -1086,7 +1130,7 @@ export function initApp() {
     ],
     [
       /summary|summar|timeline|what happened/i,
-      "Sequence of events (UTC): APK sideloaded 04:10 â†’ USB connected 04:15 â†’ Run key and executable change 04:19 â†’ NTFS metadata change 04:21. All findings need analyst validation before release.",
+      "Sequence of events (UTC): APK sideloaded 04:10 Ã¢â€ â€™ USB connected 04:15 Ã¢â€ â€™ Run key and executable change 04:19 Ã¢â€ â€™ NTFS metadata change 04:21. All findings need analyst validation before release.",
       ["android_extract.tar:pkg-884", "NTUSER.DAT:Run", "ntfs_partition.dd:MFT-3381"]
     ]
   ];
@@ -1101,7 +1145,7 @@ export function initApp() {
     m.className = "m " + who;
 
     m.innerHTML =
-      `<small>${who === "ai" ? "DARKTRACE AI Â· demo response" : "Analyst"}</small>` +
+      `<small>${who === "ai" ? "DARKTRACE AI Ã‚Â· demo response" : "Analyst"}</small>` +
       html +
       srcs.map((s, i) =>
         `<button class="src" data-s="${esc(s.split(":")[0])}">[${i + 1}] ${esc(s)}</button>`
@@ -1122,7 +1166,7 @@ export function initApp() {
         "ai",
         hit[1] +
           (p.instr
-            ? `<em class="note">Project instructions applied Â· scoped to ${esc(P.activeCase || p.name)}</em>`
+            ? `<em class="note">Project instructions applied Ã‚Â· scoped to ${esc(P.activeCase || p.name)}</em>`
             : ""),
         hit[2]
       ),
@@ -1191,9 +1235,9 @@ export function initApp() {
     const aud = esc($("#raud").value);
 
     return `<img src="assets/logo.png" alt="Darktrace">
-      <small>CONFIDENTIAL Â· ${aud}</small>
+      <small>CONFIDENTIAL Ã‚Â· ${aud}</small>
       <h2>${t}</h2>
-      <p>Project ${esc(cur().name)} Â· Case ${esc($("#case").value)} Â· Draft</p>
+      <p>Project ${esc(cur().name)} Ã‚Â· Case ${esc($("#case").value)} Ã‚Â· Draft</p>
       <hr>` +
       (s.summary
         ? `<h5>Executive summary</h5>
@@ -1208,11 +1252,11 @@ export function initApp() {
                "Modified executable in the NTFS filesystem image"
              ].map(x => `<li>${x}</li>`).join("")}
            </ul>
-           <p class="ref">Evidence references: android_extract.tar:pkg-884 Â· NTUSER.DAT:Run Â· ntfs_partition.dd:MFT-3381</p>`
+           <p class="ref">Evidence references: android_extract.tar:pkg-884 Ã‚Â· NTUSER.DAT:Run Ã‚Â· ntfs_partition.dd:MFT-3381</p>`
         : "") +
       (s.timeline
         ? `<h5>Unified UTC timeline</h5>
-           <ul>${timeline.map(x => `<li>${x[0]} â€“ ${esc(x[1])}</li>`).join("")}</ul>`
+           <ul>${timeline.map(x => `<li>${x[0]} Ã¢â‚¬â€œ ${esc(x[1])}</li>`).join("")}</ul>`
         : "") +
       (s.custody
         ? `<h5>Chain of custody</h5>
@@ -2225,13 +2269,7 @@ export function initApp() {
 
   async function yaraFetchJson(url, options = {}) {
     const response = await fetch(url, options);
-    let data = {};
-
-    try {
-      data = await response.json();
-    } catch {
-      data = {};
-    }
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
       throw new Error(
@@ -2302,7 +2340,7 @@ export function initApp() {
     if (!yaraStatus) return;
 
     try {
-      const [health, rules] = await Promise.all([
+      const [, rules] = await Promise.all([
         yaraFetchJson("/api/yara/health"),
         yaraFetchJson("/api/yara/rules")
       ]);
@@ -2411,7 +2449,7 @@ export function initApp() {
             <h4>${esc(item.filename)}</h4>
             <p>
               <strong>${matched ? "Match detected" : "No match"}</strong>
-              — ${esc(item.match_count)} matching rule(s)
+              â€” ${esc(item.match_count)} matching rule(s)
             </p>
 
             ${Array.isArray(item.matches) && item.matches.length
@@ -2555,7 +2593,7 @@ export function initApp() {
           <span class="ic">${esc(f.name.split(".").pop().slice(0, 3).toUpperCase())}</span>
           <div class="t">
             <b>${esc(f.name)}</b>
-            <small>${(f.size / 1024).toFixed(1)} KB Â· SHA-256 ${esc(h.slice(0, 32))}â€¦</small>
+            <small>${(f.size / 1024).toFixed(1)} KB Ã‚Â· SHA-256 ${esc(h.slice(0, 32))}Ã¢â‚¬Â¦</small>
           </div>
           <span class="tg ok">NEW</span>
         </div>`
@@ -2604,3 +2642,5 @@ export function initApp() {
   renderAll();
   route();
 }
+
+

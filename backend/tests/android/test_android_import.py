@@ -242,5 +242,73 @@ class TestAndroidImporter(unittest.TestCase):
         self.assertFalse(db.committed)
 
 
+    def test_classifies_verified_autopsy_message_types(self):
+        message_types = [
+            "Android Message",
+            "SMS messages",
+            "MMS messages",
+        ]
+
+        for message_type in message_types:
+            with self.subTest(message_type=message_type):
+                db = FakeDatabase()
+
+                result = create_android_import(
+                    db=db,
+                    evidence_id=1,
+                    source_filename=self.source_filename,
+                    stored_filename=self.stored_filename,
+                    source_sha256=self.source_sha256,
+                    rows=[
+                        AndroidCSVRow(
+                            2,
+                            {
+                                "Source Name": "mmssms.db",
+                                "Message Type": message_type,
+                                "Text": "Test message",
+                            },
+                        ),
+                    ],
+                )
+
+                self.assertEqual(result.record_count, 1)
+                self.assertEqual(len(db.artifacts), 1)
+                self.assertEqual(db.artifacts[0].artifact_type, "messages")
+                self.assertIn("Test message", db.artifacts[0].raw_data)
+
+    def test_keeps_unverified_android_formats_unclassified(self):
+        unsupported_records = [
+            {
+                "Source Name": "contacts.db",
+                "Message Type": "SMS messages",
+            },
+            {
+                "Source Name": "mmssms.db",
+                "Message Type": "Unknown",
+            },
+            {
+                "Name": "example.txt",
+                "Location": "/data/example.txt",
+            },
+        ]
+
+        for raw_data in unsupported_records:
+            with self.subTest(raw_data=raw_data):
+                db = FakeDatabase()
+
+                create_android_import(
+                    db=db,
+                    evidence_id=1,
+                    source_filename=self.source_filename,
+                    stored_filename=self.stored_filename,
+                    source_sha256=self.source_sha256,
+                    rows=[AndroidCSVRow(2, raw_data)],
+                )
+
+                self.assertEqual(
+                    db.artifacts[0].artifact_type,
+                    "unclassified",
+                )
 if __name__ == "__main__":
     unittest.main()
+

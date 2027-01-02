@@ -104,7 +104,7 @@ def _require_import(
 
 @router.post("/import", status_code=201)
 def import_android_csv(
-    evidence_id: int = Form(..., gt=0),
+    evidence_id: int | None = Form(default=None, gt=0),
     csv_file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
@@ -138,14 +138,6 @@ def import_android_csv(
         raise HTTPException(
             status_code=400,
             detail="Only CSV files are accepted.",
-        )
-
-    evidence = db.get(Evidence, evidence_id)
-
-    if evidence is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Evidence record not found.",
         )
 
     EVIDENCE_ROOT.mkdir(parents=True, exist_ok=True)
@@ -185,12 +177,36 @@ def import_android_csv(
         # point causes the database transaction to roll back.
         rows = parse_android_csv(stored_path)
 
+        source_sha256 = file_hash.hexdigest()
+
+        if evidence_id is None:
+            evidence = Evidence(
+                evidence_name=original_filename,
+                source_tool="Autopsy",
+                file_name=original_filename,
+                file_path=str(stored_path),
+                file_hash=source_sha256,
+                evidence_type="Autopsy Android",
+                description="Automatically created from an uploaded Autopsy Android CSV export.",
+            )
+            db.add(evidence)
+            db.flush()
+            evidence_id = evidence.id
+        else:
+            evidence = db.get(Evidence, evidence_id)
+
+            if evidence is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Evidence record not found.",
+                )
+
         android_import = create_android_import(
             db=db,
             evidence_id=evidence_id,
             source_filename=original_filename,
             stored_filename=stored_filename,
-            source_sha256=file_hash.hexdigest(),
+            source_sha256=source_sha256,
             rows=rows,
         )
 
@@ -326,10 +342,19 @@ def get_android_artifacts(
     if artifact_type:
         type_value = artifact_type.strip().lower()
 
-        if type_value != "unclassified":
+        supported_types = {
+            "messages",
+            "call_logs",
+            "contacts",
+            "phone",
+            "email",
+            "unclassified",
+        }
+
+        if type_value not in supported_types:
             raise HTTPException(
                 status_code=400,
-                detail="Only unclassified records are currently supported.",
+                detail="Unsupported Android artifact type.",
             )
 
         query = query.filter(
@@ -357,3 +382,4 @@ def get_android_artifacts(
             for item in artifacts
         ],
     }
+

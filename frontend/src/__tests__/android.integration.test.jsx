@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import App from "../App.jsx";
+﻿import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 
 vi.mock("../macb.js", () => ({
   initMacb: vi.fn(),
@@ -464,29 +463,34 @@ describe("Android stale request protection", () => {
 });
 
 describe("Android CSV import", () => {
-  it("uploads the CSV against the selected evidence and refreshes import history", async () => {
+  it("uploads a CSV without selecting existing evidence and loads the automatically created evidence", async () => {
     let uploadBody = null;
-    let uploadEvidenceId = null;
+    let uploadEvidenceId = "not-uploaded";
     let uploadCompleted = false;
 
     const fetchMock = vi.fn(async (url, options = {}) => {
       const value = String(url);
 
       if (value === "/api/evidence/") {
-        return jsonResponse([
+        const evidence = [
           { id: 42, evidence_name: "Evidence A" },
           { id: 84, evidence_name: "Evidence B" },
-        ]);
+        ];
+
+        if (uploadCompleted) {
+          evidence.push({
+            id: 126,
+            evidence_name: "autopsy-export.csv",
+          });
+        }
+
+        return jsonResponse(evidence);
       }
 
       if (value.startsWith("/api/android/imports?")) {
         const params = new URL(value, "http://localhost").searchParams;
 
-        if (params.get("evidence_id") !== "42") {
-          return jsonResponse({ results: [], total: 0 });
-        }
-
-        if (!uploadCompleted) {
+        if (params.get("evidence_id") !== "126" || !uploadCompleted) {
           return jsonResponse({ results: [], total: 0 });
         }
 
@@ -509,6 +513,7 @@ describe("Android CSV import", () => {
 
         return jsonResponse({
           id: 420,
+          evidence_id: 126,
           source_filename: "autopsy-export.csv",
           record_count: 2,
         });
@@ -545,15 +550,15 @@ describe("Android CSV import", () => {
       expect(selector.querySelector('option[value="42"]')).not.toBeNull();
     });
 
-    fireEvent.change(selector, { target: { value: "42" } });
+    // The user starts in existing-evidence mode but does not select a record.
+    expect(selector.value).toBe("");
 
-    await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(([url]) =>
-          String(url).startsWith("/api/android/imports?")
-        )
-      ).toBe(true);
-    });
+    // Switch to the new CSV upload workflow.
+    fireEvent.click(document.querySelector("#android-mode-new"));
+
+    expect(document.querySelector("#android-mode-new").checked).toBe(true);
+    expect(document.querySelector("#android-existing-panel").hidden).toBe(true);
+    expect(document.querySelector("#android-upload-panel").hidden).toBe(false);
 
     const csvFile = new File(
       ["timestamp,package\n2027-01-01T00:00:00Z,com.example.test"],
@@ -573,9 +578,16 @@ describe("Android CSV import", () => {
         .toContain("IMPORTED_TEST_RECORD");
     });
 
-    expect(uploadEvidenceId).toBe("42");
+    // No existing evidence ID must be sent with the CSV upload.
+    expect(uploadEvidenceId).toBeNull();
+    expect(uploadBody.get("evidence_id")).toBeNull();
     expect(uploadBody.get("csv_file")).toBeInstanceOf(File);
     expect(uploadBody.get("csv_file").name).toBe("autopsy-export.csv");
+
+    // The newly created evidence record should be selected automatically.
+    expect(selector.value).toBe("126");
+    expect(document.querySelector("#android-mode-existing").checked).toBe(true);
+    expect(document.querySelector("#android-existing-panel").hidden).toBe(false);
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/android/import",
@@ -591,3 +603,4 @@ describe("Android CSV import", () => {
       .toContain("2 records");
   });
 });
+

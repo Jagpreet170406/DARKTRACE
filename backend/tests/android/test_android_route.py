@@ -1,4 +1,6 @@
-﻿import pytest
+﻿import hashlib
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -120,6 +122,58 @@ def test_android_csv_upload_and_artifact_retrieval(android_client):
     }
 
 
+def test_android_csv_upload_automatically_creates_evidence(android_client):
+    client, session_factory, evidence_root = android_client
+
+    csv_content = (
+        "Timestamp,Package\n"
+        "2026-01-01,com.example.app\n"
+        "2026-01-02,com.example.test\n"
+    )
+    expected_hash = hashlib.sha256(csv_content.encode("utf-8")).hexdigest()
+
+    response = client.post(
+        "/android/import",
+        files={
+            "csv_file": (
+                "autopsy_android_export.csv",
+                csv_content,
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+    result = response.json()
+
+    assert result["evidence_id"] > 0
+    assert result["record_count"] == 2
+    assert result["source_filename"] == "autopsy_android_export.csv"
+    assert result["source_sha256"] == expected_hash
+
+    stored_file = evidence_root / result["stored_filename"]
+    assert stored_file.is_file()
+
+    with session_factory() as db:
+        evidence = db.get(Evidence, result["evidence_id"])
+        android_import = db.get(AndroidImport, result["id"])
+
+        assert evidence is not None
+        assert evidence.evidence_name == "autopsy_android_export.csv"
+        assert evidence.source_tool == "Autopsy"
+        assert evidence.file_name == "autopsy_android_export.csv"
+        assert evidence.file_path == str(stored_file)
+        assert evidence.file_hash == expected_hash
+        assert evidence.evidence_type == "Autopsy Android"
+
+        assert android_import is not None
+        assert android_import.evidence_id == evidence.id
+        assert android_import.record_count == 2
+
+        assert db.query(Evidence).count() == 1
+        assert db.query(AndroidImport).count() == 1
+        assert db.query(AndroidArtifact).count() == 2
+
 def test_android_import_rejects_unknown_evidence(android_client):
     client, _, evidence_root = android_client
 
@@ -227,3 +281,68 @@ def test_android_import_rejects_oversized_upload(android_client):
 
     assert response.status_code == 413
     assert not evidence_root.exists() or list(evidence_root.iterdir()) == []
+
+
+
+def test_android_artifact_type_filter_accepts_supported_values(android_client):
+    client, session_factory, _ = android_client
+    evidence_id = create_evidence(session_factory)
+
+    response = upload_csv(
+        client,
+        evidence_id,
+        "Timestamp,Package\n2026-01-01,com.example.app\n",
+    )
+
+    assert response.status_code == 201
+    import_id = response.json()["id"]
+
+    supported_types = [
+        "messages",
+        "call_logs",
+        "contacts",
+        "phone",
+        "email",
+        "unclassified",
+    ]
+
+    for artifact_type in supported_types:
+        filtered_response = client.get(
+            f"/android/imports/{import_id}/artifacts",
+            params={
+                "evidence_id": evidence_id,
+                "artifact_type": artifact_type,
+            },
+        )
+
+        assert filtered_response.status_code == 200, artifact_type
+
+        result = filtered_response.json()
+        if artifact_type == "unclassified":
+            assert result["total"] == 1
+        else:
+            assert result["total"] == 0
+
+
+def test_android_artifact_type_filter_rejects_unsupported_value(android_client):
+    client, session_factory, _ = android_client
+    evidence_id = create_evidence(session_factory)
+
+    response = upload_csv(
+        client,
+        evidence_id,
+        "Timestamp,Package\n2026-01-01,com.example.app\n",
+    )
+
+    assert response.status_code == 201
+    import_id = response.json()["id"]
+
+    filtered_response = client.get(
+        f"/android/imports/{import_id}/artifacts",
+        params={
+            "evidence_id": evidence_id,
+            "artifact_type": "unknown_category",
+        },
+    )
+
+    assert filtered_response.status_code == 400

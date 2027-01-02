@@ -49,6 +49,34 @@ def _validate_evidence_id(value: int) -> int:
     return value
 
 
+def _classify_artifact(raw_data: dict[str, str]) -> str:
+    """
+    Classify only verified Autopsy Android export formats.
+
+    Unknown or unsupported records remain unclassified.
+    """
+
+    normalized = {
+        key.strip().casefold(): value.strip().casefold()
+        for key, value in raw_data.items()
+    }
+
+    source_name = normalized.get("source name", "")
+    message_type = normalized.get("message type", "")
+
+    if (
+        source_name == "mmssms.db"
+        and message_type in {
+            "android message",
+            "sms messages",
+            "mms messages",
+        }
+    ):
+        return "messages"
+
+    return "unclassified"
+
+
 def _serialise_record(row: AndroidCSVRow) -> str:
     if not isinstance(row, AndroidCSVRow):
         raise ValueError("Invalid Android CSV record.")
@@ -146,7 +174,7 @@ def create_android_import(
                 AndroidArtifact(
                     import_id=android_import.id,
                     source_row_number=row.row_number,
-                    artifact_type="unclassified",
+                    artifact_type=_classify_artifact(row.raw_data),
                     raw_data=raw_json,
                 )
             )
@@ -175,3 +203,4 @@ def create_android_import(
     except Exception:
         db.rollback()
         raise
+
