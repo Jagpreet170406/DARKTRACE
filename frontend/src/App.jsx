@@ -1,4 +1,4 @@
-﻿
+
 import { useEffect } from "react";
 import { initApp } from "./app.js";
 
@@ -265,47 +265,97 @@ export default function App() {
           <section className="view" id="v-registry">
             <div className="head">
               <div>
-                <small>REG-01 Â· Registry hive parser</small>
+                <small>REG-01 · Registry hive parser</small>
                 <h1>Windows Registry</h1>
-                <p>Review persistence keys, USB history and service changes from exported registry hives.</p>
+                <p>Analyse exported Windows Registry evidence using RECmd and SBECmd.</p>
               </div>
-              <span className="pill">â— Local environment</span>
+              <span className="pill">Local environment</span>
+            </div>
+
+            <div className="card">
+              <h3>Registry analysis</h3>
+              <p className="sub">Select an existing evidence record before running Registry analysis.</p>
+
+              <div className="filters">
+                <select id="registry-evidence">
+                  <option value="">Loading evidence records...</option>
+                </select>
+              </div>
+
+              <div className="filters">
+                <label>
+                  <input type="checkbox" id="registry-run-recmd" defaultChecked />
+                  Run RECmd
+                </label>
+                <label>
+                  <input type="checkbox" id="registry-run-sbecmd" defaultChecked />
+                  Run SBECmd
+                </label>
+              </div>
+
+              <p className="sub">RECmd batch: DFIRBatch.reb</p>
+              <button className="btn" id="registry-analyze" disabled>
+                Run Registry analysis
+              </button>
+              <p className="sub" id="registry-status" role="status">
+                Loading evidence records...
+              </p>
             </div>
 
             <div className="stats">
-              <div className="card"><span>Hives</span><strong>05</strong><em>SYSTEM, SOFTWARE, SAM, SECURITY, NTUSER</em></div>
-              <div className="card"><span>Keys parsed</span><strong>4,218</strong><em>Across all hives</em></div>
-              <div className="card"><span>Persistence keys</span><strong>03</strong><em>Run keys and services</em></div>
-              <div className="card"><span>USB devices</span><strong>02</strong><em>Seen in USBSTOR</em></div>
+              <div className="card">
+                <span>Hives represented</span>
+                <strong id="registry-stat-hives">0</strong>
+                <em>In selected evidence</em>
+              </div>
+              <div className="card">
+                <span>Artifacts</span>
+                <strong id="registry-stat-artifacts">0</strong>
+                <em>Imported Registry records</em>
+              </div>
+              <div className="card">
+                <span>RECmd records</span>
+                <strong id="registry-stat-recmd">0</strong>
+                <em>Source tool</em>
+              </div>
+              <div className="card">
+                <span>SBECmd records</span>
+                <strong id="registry-stat-sbecmd">0</strong>
+                <em>Source tool</em>
+              </div>
             </div>
 
             <div className="grid2 wide">
               <div className="card">
                 <h3>Parsed registry entries</h3>
-                <p className="sub">Source: NTUSER.DAT, SYSTEM Â· SHA-256 verified</p>
+                <p className="sub" id="registry-source">Select evidence to view Registry artifacts.</p>
                 <div className="filters">
-                  <input id="rsearch" placeholder="Search key path, value or hiveâ€¦" />
+                  <input id="rsearch" placeholder="Search key path, value or hive..." />
                   <select id="rfilter">
                     <option value="">All hives</option>
-                    <option>SYSTEM</option>
-                    <option>SOFTWARE</option>
-                    <option>NTUSER.DAT</option>
                   </select>
                 </div>
-                <div className="tw"><table id="rtable"></table></div>
+                <div className="tw">
+                  <table id="rtable"></table>
+                </div>
               </div>
 
               <div className="card">
-                <h3>Automated alerts</h3>
-                <p className="sub">Rules-based deterministic detection</p>
-                <div id="ralerts"></div>
-                <h4>Detection rule</h4>
-                <p className="sub">New Run key or service whose path points to a Temp folder.</p>
-                <button className="btn" id="sendair">Send registry context to AI</button>
+                <h3>Registry analysis summary</h3>
+                <p className="sub">Imported data from the selected evidence record.</p>
+                <div id="ralerts">
+                  <p className="sub">No Registry analysis has been loaded.</p>
+                </div>
+                <h4>Analyst review</h4>
+                <p className="sub">
+                  Imported artifacts are forensic records. Validate their context before treating them as indicators of compromise.
+                </p>
+                <button className="btn" id="sendair" disabled>
+                  Send registry context to AI
+                </button>
               </div>
             </div>
           </section>
-
           {/* File system */}
           <section className="view" id="v-fs">
             <div className="head">
