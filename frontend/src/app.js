@@ -1,4 +1,4 @@
-﻿import { initMacb } from "./macb.js";
+import { initMacb } from "./macb.js";
 let started = false;
 
 export function initApp() {
@@ -795,17 +795,77 @@ export function initApp() {
       ? androidArtifacts.concat(data.results)
       : data.results;
 
-    const rows = androidArtifacts.map(item => [
-      item.source_row_number,
-      item.artifact_type,
-      JSON.stringify(item.raw_data, null, 2)
-    ]);
+    const isMessageRecord = item => {
+      const raw = item.raw_data || {};
+      const sourceName = String(raw["Source Name"] ?? "").trim().toLowerCase();
+      const messageType = String(raw["Message Type"] ?? "").trim().toLowerCase();
 
-    table(
-      $("#atable"),
-      ["CSV row", "Artifact type", "Original CSV fields (JSON)"],
-      rows
-    );
+      return sourceName === "mmssms.db" &&
+        ["android message", "sms messages", "mms messages"].includes(messageType);
+    };
+
+    if (
+      androidArtifacts.length > 0 &&
+      androidArtifacts.every(isMessageRecord)
+    ) {
+      const messageHtml = androidArtifacts.map(item => {
+        const raw = item.raw_data || {};
+        const direction = String(raw["Direction"] ?? "").trim();
+        const outgoing = direction.toLowerCase() === "outgoing";
+        const timestamp = raw["Date/Time"] || "Unknown date/time";
+        const sender = raw["From Phone Number"] || "Unknown";
+        const recipient = raw["To Phone Number"] || "Unknown";
+        const messageText = raw["Text"] || "(No message text)";
+
+        const forensicFields = Object.entries(raw)
+          .filter(([key]) => key !== "Text")
+          .map(([key, value]) => `
+            <div class="android-forensic-field">
+              <dt>${esc(key)}</dt>
+              <dd>${esc(value)}</dd>
+            </div>
+          `)
+          .join("");
+
+        return `
+          <article class="m ${outgoing ? "me" : "ai"} android-message">
+            <div class="android-message-heading">
+              <small>${esc(direction || "Unknown direction")}</small>
+              <small>${esc(timestamp)}</small>
+            </div>
+
+            <div class="android-message-text">${esc(messageText)}</div>
+
+            <div class="android-message-endpoints">
+              ${outgoing ? "To" : "From"}: ${esc(outgoing ? recipient : sender)}
+            </div>
+
+            <details class="android-message-details">
+              <summary>Forensic details · CSV row ${esc(item.source_row_number)}</summary>
+              <dl>${forensicFields}</dl>
+            </details>
+          </article>
+        `;
+      }).join("");
+
+      $("#atable").innerHTML = `
+        <div class="msgs android-msgs" aria-label="Android messages">
+          ${messageHtml}
+        </div>
+      `;
+    } else {
+      const rows = androidArtifacts.map(item => [
+        item.source_row_number,
+        item.artifact_type,
+        JSON.stringify(item.raw_data, null, 2)
+      ]);
+
+      table(
+        $("#atable"),
+        ["CSV row", "Artifact type", "Original CSV fields (JSON)"],
+        rows
+      );
+    }
 
     const shown = androidArtifacts.length;
 
