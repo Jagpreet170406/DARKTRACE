@@ -37,12 +37,6 @@ export function initApp() {
   ];
 
 
-  const reg = [
-    ["04:15:10", "SYSTEM", "...\\Enum\\USBSTOR", "Kingston DataTraveler", "Review"],
-    ["04:19:44", "NTUSER.DAT", "HKCU\\...\\CurrentVersion\\Run", "update.exe", "Suspicious"],
-    ["04:20:12", "SYSTEM", "...\\Services\\WinUpd", "ImagePath: \\Temp\\update.exe", "Suspicious"],
-    ["04:21:09", "SOFTWARE", "...\\Winlogon", "Userinit unchanged", "Normal"]
-  ];
 
   const macb = [
     ["04:10:02", "M", "/etc/cron.d", "512 KB", "FAT32"],
@@ -81,11 +75,6 @@ export function initApp() {
       "</tbody>";
   };
 
-  const tag = v =>
-    `<span class="tg ${
-      /Suspicious/.test(v) ? "hi" :
-      /Review/.test(v) ? "md" : "ok"
-    }">${esc(v)}</span>`;
 
   const download = (name, text, type) => {
     const a = document.createElement("a");
@@ -582,16 +571,6 @@ export function initApp() {
 
   table($("#ctable"), ["Time (UTC)", "Action", "Evidence", "By", "Note"], custody);
 
-  const alertRow = (t, s, k, l) =>
-    `<div class="row sev ${k === "md" ? "m" : ""}">
-      <div class="t"><b>${t}</b><small>${s}</small></div>
-      <span class="tg ${k}">${l}</span>
-    </div>`;
-
-  $("#ralerts").innerHTML =
-    alertRow("Run-key persistence", "HKCU Run Ã‚Â· update.exe", "hi", "HIGH") +
-    alertRow("USB storage connected", "Kingston DataTraveler", "md", "MED");
-
   /* ---------- filterable tables ---------- */
 
   function filtered(rows, q, f, col) {
@@ -603,8 +582,308 @@ export function initApp() {
     );
   }
 
-  const flag = (v, i) => i === 4 ? tag(v) : esc(v);
 
+  /* ---------- Registry API integration ---------- */
+
+  let registryEvidenceId = null;
+  let registryArtifacts = [];
+  let registryRequestId = 0;
+  let registryAnalysisInProgress = false;
+
+  async function registryFetchJson(url, options = {}) {
+    const response = await fetch(url, options);
+    let data;
+
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("The Registry backend returned an invalid response.");
+    }
+
+    if (!response.ok) {
+      const detail = typeof data.detail === "string"
+        ? data.detail
+        : data.detail?.message || "The Registry request could not be completed.";
+      throw new Error(detail);
+    }
+
+    return data;
+  }
+
+  function registryStatus(message) {
+    $("#registry-status").textContent = message;
+  }
+
+  function registryUpdateButton() {
+    const selected = Number(registryEvidenceId);
+    const hasTool = $("#registry-run-recmd").checked ||
+      $("#registry-run-sbecmd").checked;
+
+    $("#registry-analyze").disabled =
+      !Number.isSafeInteger(selected) ||
+      selected <= 0 ||
+      !hasTool ||
+      registryAnalysisInProgress;
+  }
+
+  function registryUpdateStats() {
+    const hives = new Set(
+      registryArtifacts
+        .map(item => String(item.hive_type || "").trim())
+        .filter(Boolean)
+    );
+
+    $("#registry-stat-hives").textContent = hives.size;
+    $("#registry-stat-artifacts").textContent = registryArtifacts.length;
+    $("#registry-stat-recmd").textContent =
+      registryArtifacts.filter(item => item.source_tool === "RECmd").length;
+    $("#registry-stat-sbecmd").textContent =
+      registryArtifacts.filter(item => item.source_tool === "SBECmd").length;
+  }
+
+  function registryDrawArtifacts() {
+    const query = $("#rsearch").value.trim().toLowerCase();
+    const selectedHive = $("#rfilter").value;
+
+    const rows = registryArtifacts
+      .filter(item => {
+        const hive = String(item.hive_type || "");
+        const searchable = [
+          item.timestamp_raw,
+          item.timestamp,
+          item.hive_type,
+          item.key_path,
+          item.folder_path,
+          item.value_name,
+          item.value_data,
+          item.folder_name,
+          item.description,
+          item.source_tool
+        ].map(value => String(value ?? "")).join(" ").toLowerCase();
+
+        return (!selectedHive || hive === selectedHive) &&
+          searchable.includes(query);
+      })
+      .map(item => [
+        item.timestamp_raw || item.timestamp || "",
+        item.hive_type || "",
+        item.key_path || item.folder_path || "",
+        item.value_data ?? item.folder_name ?? item.value_name ?? item.description ?? "",
+        item.source_tool || ""
+      ]);
+
+    table(
+      $("#rtable"),
+      ["Timestamp", "Hive", "Key path", "Value", "Source tool"],
+      rows
+    );
+  }
+
+  function registryUpdateHiveFilter() {
+    const filter = $("#rfilter");
+    const previous = filter.value;
+
+    const hives = [...new Set(
+      registryArtifacts
+        .map(item => String(item.hive_type || "").trim())
+        .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b));
+
+    filter.innerHTML =
+      '<option value="">All hives</option>' +
+      hives.map(hive =>
+        `<option value="${esc(hive)}">${esc(hive)}</option>`
+      ).join("");
+
+    if (hives.includes(previous)) {
+      filter.value = previous;
+    }
+  }
+
+  async function registryLoadArtifacts() {
+    if (!registryEvidenceId) {
+      registryArtifacts = [];
+      registryUpdateHiveFilter();
+      registryUpdateStats();
+      registryDrawArtifacts();
+      $("#registry-source").textContent =
+        "Select evidence to view Registry artifacts.";
+      return true;
+    }
+
+    const evidenceId = registryEvidenceId;
+    const requestId = ++registryRequestId;
+
+    registryStatus("Loading Registry artifacts...");
+
+    try {
+      const data = await registryFetchJson(
+        `/api/registry/evidence/${encodeURIComponent(evidenceId)}/artifacts`
+      );
+
+      if (requestId !== registryRequestId ||
+          evidenceId !== registryEvidenceId) {
+        return false;
+      }
+
+      if (!Array.isArray(data)) {
+        throw new Error("The Registry artifact response has an unexpected format.");
+      }
+
+      registryArtifacts = data;
+      registryUpdateHiveFilter();
+      registryUpdateStats();
+      registryDrawArtifacts();
+
+      $("#registry-source").textContent =
+        `${registryArtifacts.length} Registry artifact(s) loaded for evidence ID ${evidenceId}.`;
+
+      registryStatus(
+        registryArtifacts.length
+          ? "Registry artifacts loaded."
+          : "No Registry artifacts have been imported for this evidence record yet."
+      );
+
+      return true;
+    } catch (error) {
+      if (requestId !== registryRequestId) return false;
+
+      registryArtifacts = [];
+      registryUpdateHiveFilter();
+      registryUpdateStats();
+      registryDrawArtifacts();
+      registryStatus(error.message);
+
+      return false;
+    }
+  }
+
+  async function registryLoadEvidence() {
+    const select = $("#registry-evidence");
+
+    select.disabled = true;
+    select.innerHTML = '<option value="">Loading evidence records...</option>';
+    registryEvidenceId = null;
+    registryArtifacts = [];
+    registryRequestId++;
+
+    registryUpdateHiveFilter();
+    registryUpdateStats();
+    registryDrawArtifacts();
+    registryUpdateButton();
+
+    try {
+      const data = await registryFetchJson("/api/evidence/");
+
+      if (!Array.isArray(data)) {
+        throw new Error("The evidence response has an unexpected format.");
+      }
+
+      const validEvidence = data.filter(item => {
+        const id = Number(item.id);
+        return Number.isSafeInteger(id) && id > 0;
+      });
+
+      select.innerHTML =
+        '<option value="">Select an evidence record...</option>' +
+        validEvidence.map(item => {
+          const label = item.evidence_name ||
+            item.file_name ||
+            `Evidence ${item.id}`;
+
+          const description = item.evidence_type ||
+            item.source_tool ||
+            "Evidence record";
+
+          return `<option value="${esc(item.id)}">${esc(label)} — ${esc(description)} (ID: ${esc(item.id)})</option>`;
+        }).join("");
+
+      registryStatus(
+        validEvidence.length
+          ? "Select exported Windows Registry evidence or a directory containing Registry hives. Evidence type is not automatically verified."
+          : "No evidence records are available. Import evidence before running Registry analysis."
+      );
+    } catch (error) {
+      select.innerHTML = '<option value="">Unable to load evidence</option>';
+      registryStatus(error.message);
+    } finally {
+      select.disabled = false;
+      registryUpdateButton();
+    }
+  }
+
+  async function registryAnalyze() {
+    const evidenceId = registryEvidenceId;
+    const runRecmd = $("#registry-run-recmd").checked;
+    const runSbecmd = $("#registry-run-sbecmd").checked;
+
+    if (!evidenceId || registryAnalysisInProgress) return;
+
+    if (!runRecmd && !runSbecmd) {
+      registryStatus("Select at least one Registry analysis tool.");
+      return;
+    }
+
+    registryAnalysisInProgress = true;
+    $("#registry-evidence").disabled = true;
+    $("#registry-run-recmd").disabled = true;
+    $("#registry-run-sbecmd").disabled = true;
+    registryUpdateButton();
+
+    registryStatus("Registry analysis is running. This may take several minutes.");
+
+    try {
+      const result = await registryFetchJson(
+        `/api/registry/evidence/${encodeURIComponent(evidenceId)}/analyze`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            run_recmd: runRecmd,
+            run_sbecmd: runSbecmd,
+            batch_file: "DFIRBatch.reb",
+            timeout_seconds: 300
+          })
+        }
+      );
+
+      const sourceTools = Array.isArray(result.source_tools)
+        ? result.source_tools.join(", ")
+        : "None";
+
+      $("#ralerts").textContent =
+        `Analysis completed. Run ID: ${result.run_id || "Not supplied"}. ` +
+        `Tools: ${sourceTools}. ` +
+        `Imported artifacts: ${result.imported_artifacts ?? 0}. ` +
+        `Rows skipped: ${result.rows_skipped ?? 0}.`;
+
+      registryStatus("Analysis completed. Refreshing imported artifacts...");
+
+      const artifactsRefreshed = await registryLoadArtifacts();
+
+      if (artifactsRefreshed) {
+        registryStatus("Analysis and artifact refresh completed successfully.");
+        toast("Registry analysis completed.");
+      } else {
+        registryStatus(
+          "Analysis completed, but refreshing artifacts failed. Check the error and reload the artifacts."
+        );
+        toast("Analysis completed, but artifact refresh failed.");
+      }
+    } catch (error) {
+      registryStatus(`Analysis failed: ${error.message}`);
+      $("#ralerts").textContent =
+        "Registry analysis did not complete successfully. Review the error above.";
+    } finally {
+      registryAnalysisInProgress = false;
+      $("#registry-evidence").disabled = false;
+      $("#registry-run-recmd").disabled = false;
+      $("#registry-run-sbecmd").disabled = false;
+      registryUpdateButton();
+    }
+  }
   let androidEvidenceId = null;
   let androidImports = [];
   let androidImportOffset = 0;
@@ -1138,13 +1417,6 @@ export function initApp() {
       androidLoadArtifacts(false).catch(error => androidStatus(error.message));
     }
   });
-  const drawReg = () =>
-    table(
-      $("#rtable"),
-      ["Last write (UTC)", "Hive", "Key path", "Value", "Flag"],
-      filtered(reg, $("#rsearch").value, $("#rfilter").value, 1),
-      flag
-    );
 
   const drawFs = () =>
     table(
@@ -1153,15 +1425,49 @@ export function initApp() {
       filtered(macb, $("#fsearch").value, $("#ffilter").value, 1)
     );
 
-  ["rsearch", "rfilter"].forEach(id =>
-    $("#" + id).addEventListener("input", drawReg)
-  );
+  $("#rsearch").addEventListener("input", registryDrawArtifacts);
+  $("#rfilter").addEventListener("change", registryDrawArtifacts);
+
+  $("#registry-evidence").addEventListener("change", async () => {
+    const selectedId = Number($("#registry-evidence").value);
+
+    registryEvidenceId =
+      Number.isSafeInteger(selectedId) && selectedId > 0
+        ? selectedId
+        : null;
+
+    registryArtifacts = [];
+    registryRequestId++;
+
+    registryUpdateHiveFilter();
+    registryUpdateStats();
+    registryDrawArtifacts();
+    registryUpdateButton();
+
+    if (!registryEvidenceId) {
+      $("#registry-source").textContent =
+        "Select evidence to view Registry artifacts.";
+      $("#ralerts").textContent =
+        "No Registry analysis has been loaded.";
+      registryStatus("Select an evidence record.");
+      return;
+    }
+
+    $("#ralerts").textContent =
+      "Loading Registry artifacts for the selected evidence record.";
+
+    await registryLoadArtifacts();
+  });
+
+  $("#registry-run-recmd").addEventListener("change", registryUpdateButton);
+  $("#registry-run-sbecmd").addEventListener("change", registryUpdateButton);
+  $("#registry-analyze").addEventListener("click", registryAnalyze);
 
   ["fsearch", "ffilter"].forEach(id =>
     $("#" + id).addEventListener("input", drawFs)
   );
 
-  drawReg();
+  registryLoadEvidence();
   drawFs();
   androidLoadEvidence();
 
@@ -1277,10 +1583,6 @@ export function initApp() {
     setTimeout(() => ask("Which Android artifacts look suspicious?"), 150);
   };
 
-  $("#sendair").onclick = () => {
-    location.hash = "ai";
-    setTimeout(() => ask("What persistence exists in the registry?"), 150);
-  };
 
   /* ---------- reports ---------- */
 
